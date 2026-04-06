@@ -1,182 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
 <meta name="referrer" content="strict-origin-when-cross-origin"/>
 <title>SHOEMOB – Premium Footwear & Elite Mobile Accessories</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet"/>
-<script>
-// ============================================================
-// FIREBASE REST API WRAPPER (no CDN needed — works offline/local)
-// ============================================================
-const _FB_CONFIG = {
-  apiKey: "AIzaSyDWLpr-rwePdR8ahIosR-eqTQitFVXrSYI",
-  projectId: "shoemob-f62c2"
-};
-const _BASE = `https://firestore.googleapis.com/v1/projects/${_FB_CONFIG.projectId}/databases/(default)/documents`;
-
-function _toJS(fields) {
-  if (!fields) return {};
-  const out = {};
-  for (const [k, v] of Object.entries(fields)) {
-    if (v.stringValue !== undefined) out[k] = v.stringValue;
-    else if (v.integerValue !== undefined) out[k] = Number(v.integerValue);
-    else if (v.doubleValue !== undefined) out[k] = Number(v.doubleValue);
-    else if (v.booleanValue !== undefined) out[k] = v.booleanValue;
-    else if (v.nullValue !== undefined) out[k] = null;
-    else if (v.arrayValue !== undefined) out[k] = (v.arrayValue.values || []).map(x => _toJS({_: x})._);
-    else if (v.mapValue !== undefined) out[k] = _toJS(v.mapValue.fields || {});
-    else out[k] = JSON.stringify(v);
-  }
-  return out;
-}
-
-function _toFB(obj) {
-  const fields = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v === null || v === undefined) fields[k] = {nullValue: null};
-    else if (typeof v === 'boolean') fields[k] = {booleanValue: v};
-    else if (typeof v === 'number') fields[k] = Number.isInteger(v) ? {integerValue: String(v)} : {doubleValue: v};
-    else if (typeof v === 'string') fields[k] = {stringValue: v};
-    else if (Array.isArray(v)) fields[k] = {arrayValue: {values: v.map(x => _toFB({_:x})._)}};
-    else if (typeof v === 'object') fields[k] = {mapValue: {fields: _toFB(v)}};
-  }
-  return fields;
-}
-
-// Polling-based onSnapshot (checks every 3s)
-const _listeners = {};
-function _pollCollection(col, cb) {
-  let lastData = null;
-  let firstCall = true;
-  // col could be full path or just collection name — extract last segment
-  const colName = col.split('/').pop();
-  async function poll() {
-    try {
-      const r = await fetch(`${_BASE}/${colName}?key=${_FB_CONFIG.apiKey}`);
-      const j = await r.json();
-      const docs = (j.documents || []).map(d => ({
-        ...(_toJS(d.fields)),
-        _docId: d.name.split('/').pop()
-      }));
-      const str = JSON.stringify(docs);
-      if (firstCall || str !== lastData) {
-        firstCall = false;
-        lastData = str;
-        cb({docs, empty: docs.length === 0});
-      }
-    } catch(e) {
-      if (firstCall) { firstCall = false; cb({docs: [], empty: true}); }
-    }
-  }
-  poll();
-  return setInterval(poll, 3000);
-}
-
-const firebase = {
-  _db: null,
-  initializeApp(config) { this._config = config; },
-  firestore() {
-    const self = this;
-    function makeRef(path) {
-      return {
-        _path: path,
-        collection(name) { return makeRef(path + '/' + name); },
-        doc(id) { return makeRef(path + '/' + id); },
-        where(field, op, val) { return {...makeRef(path), _where: {field, op, val}}; },
-        orderBy(field, dir) { return {...makeRef(path), _orderBy: {field, dir}}; },
-        onSnapshot(cb) {
-          const pathParts = path.split('/documents/');
-          const col = pathParts[pathParts.length - 1];
-          return _pollCollection(col, snap => {
-            snap.docs.forEach(d => {
-              const docId = d._docId;
-              const docData = Object.assign({}, d);
-              delete docData._docId;
-              d.data = () => docData;
-              d.id = docId;
-            });
-            cb(snap);
-          });
-        },
-        async get() {
-          // Extract collection and optional doc from path
-          const pathParts = path.split('/documents/');
-          const afterDoc = pathParts[pathParts.length - 1]; // e.g. "products" or "products/docId"
-          const segments = afterDoc.split('/');
-          const colName = segments[0];
-          const docId = segments[1] || null;
-
-          if (docId && !this._where) {
-            // Single doc fetch
-            const r = await fetch(`${_BASE}/${colName}/${docId}?key=${_FB_CONFIG.apiKey}`);
-            if (!r.ok) return { exists: () => false, data: () => ({}) };
-            const j = await r.json();
-            const data = _toJS(j.fields || {});
-            return { exists: () => !!j.fields, data: () => data, id: docId };
-          } else {
-            // Collection fetch
-            const r = await fetch(`${_BASE}/${colName}?key=${_FB_CONFIG.apiKey}`);
-            const j = await r.json();
-            let docs = (j.documents || []).map(d => {
-              const data = _toJS(d.fields || {});
-              const id = d.name.split('/').pop();
-              return { data: () => data, id, _docId: id, ...data };
-            });
-            if (this._where) {
-              const {field, op, val} = this._where;
-              docs = docs.filter(d => op === '==' ? String(d.data()[field]) === String(val) : true);
-            }
-            return { docs, empty: docs.length === 0 };
-          }
-        },
-        async add(data) {
-          const pathParts = path.split('/documents/');
-          const colName = pathParts[pathParts.length - 1].split('/')[0];
-          const r = await fetch(`${_BASE}/${colName}?key=${_FB_CONFIG.apiKey}`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({fields: _toFB(data)})
-          });
-          const j = await r.json();
-          return { id: j.name ? j.name.split('/').pop() : null };
-        },
-        async set(data) {
-          const pathParts = path.split('/documents/');
-          const segs = pathParts[pathParts.length - 1].split('/');
-          const colName = segs[0], docId = segs[1];
-          await fetch(`${_BASE}/${colName}/${docId}?key=${_FB_CONFIG.apiKey}`, {
-            method: 'PATCH',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({fields: _toFB(data)})
-          });
-        },
-        async update(data) {
-          const pathParts = path.split('/documents/');
-          const segs = pathParts[pathParts.length - 1].split('/');
-          const colName = segs[0], docId = segs[1];
-          const updateMask = Object.keys(data).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
-          await fetch(`${_BASE}/${colName}/${docId}?key=${_FB_CONFIG.apiKey}&${updateMask}`, {
-            method: 'PATCH',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({fields: _toFB(data)})
-          });
-        },
-        async delete() {
-          const pathParts = path.split('/documents/');
-          const segs = pathParts[pathParts.length - 1].split('/');
-          const colName = segs[0], docId = segs[1];
-          await fetch(`${_BASE}/${colName}/${docId}?key=${_FB_CONFIG.apiKey}`, { method: 'DELETE' });
-        }
-      };
-    }
-    return {
-      collection(name) { return makeRef(`projects/${_FB_CONFIG.projectId}/databases/(default)/documents/${name}`); }
-    };
-  }
-};
-</script>
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 html{overflow-x:hidden;max-width:100%}
@@ -382,6 +214,224 @@ section{padding:100px 60px}
 .newsletter-input::placeholder{color:rgba(255,255,255,0.25)}
 .newsletter-btn{background:white;color:black;padding:14px 28px;font-size:0.75rem;letter-spacing:0.2em;text-transform:uppercase;font-weight:500;white-space:nowrap;transition:background 0.3s}
 .newsletter-btn:hover{background:#e8e4dc}
+
+/* ===== HERO SLIDESHOW ===== */
+.hero-slideshow{
+  position:relative;width:100%;height:100vh;overflow:hidden;
+  background:#0d0d0d;
+  display:none; /* hidden until slides are uploaded */
+}
+/* each slide fills full container */
+.hero-slide{
+  position:absolute;top:0;left:0;right:0;bottom:0;
+  display:flex;align-items:stretch;justify-content:space-between;
+  opacity:0;transition:opacity 0.85s ease;pointer-events:none;
+}
+.hero-slide.hs-active{opacity:1;pointer-events:auto}
+/* background fills entire slide */
+.hero-slide-bg{
+  position:absolute;inset:0;background-size:cover;background-position:center;
+  background-color:#111;
+}
+.hero-slide-bg::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(100deg,rgba(0,0,0,0.72) 0%,rgba(0,0,0,0.28) 55%,rgba(0,0,0,0.05) 100%);
+}
+/* left text block */
+.hero-slide-text{
+  position:relative;z-index:3;
+  display:flex;flex-direction:column;justify-content:center;
+  padding:80px min(60px,6vw) 80px min(60px,6vw);
+  flex:0 0 auto;max-width:520px;color:white;
+  padding-top:calc(64px + 60px);
+}
+.hero-slide-label{
+  font-size:0.7rem;letter-spacing:0.4em;text-transform:uppercase;
+  color:var(--gold);margin-bottom:18px;
+}
+.hero-slide-title{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(4rem,8vw,7.5rem);
+  line-height:0.88;letter-spacing:0.03em;margin-bottom:28px;
+}
+.hero-slide-ctas{display:flex;gap:14px;flex-wrap:wrap}
+/* product image on right — sits at bottom edge */
+.hero-slide-product{
+  position:relative;z-index:2;
+  flex:0 0 auto;
+  width:min(480px,48vw);
+  display:flex;align-items:flex-end;justify-content:center;
+  padding-top:64px; /* navbar offset */
+  overflow:hidden;
+}
+.hero-slide-product img{
+  width:100%;height:100%;
+  object-fit:contain;object-position:bottom center;
+  filter:drop-shadow(0 16px 48px rgba(0,0,0,0.6));
+  transition:transform 1.1s ease;
+  display:block;
+}
+.hero-slide.hs-active .hero-slide-product img{transform:scale(1) translateY(0)}
+.hero-slide:not(.hs-active) .hero-slide-product img{transform:scale(1.04) translateY(8px)}
+/* dot indicators */
+.hs-dots{
+  position:absolute;bottom:28px;left:50%;transform:translateX(-50%);
+  display:flex;gap:10px;z-index:10;
+}
+.hs-dot{
+  width:8px;height:8px;border-radius:50%;
+  background:rgba(255,255,255,0.35);border:none;cursor:pointer;
+  transition:background 0.3s,transform 0.3s;padding:0;
+}
+.hs-dot.active{background:white;transform:scale(1.4)}
+@media(max-width:768px){
+  .hero-slide{flex-direction:column;align-items:flex-start}
+  .hero-slide-text{padding:calc(64px + 28px) 24px 20px;max-width:100%}
+  .hero-slide-title{font-size:3rem}
+  .hero-slide-product{width:100%;height:45vw;align-items:flex-end;padding-top:0}
+  .hs-dots{bottom:12px}
+}
+/* ===== FASHION SHOWCASE ===== */
+.fashion-showcase{
+  position:relative;overflow:hidden;min-height:560px;
+  display:flex;align-items:stretch;
+  --fs-c1:#f5d0e4;--fs-c2:#e8b4d0;--fs-c3:#d4a0c8;
+  background:linear-gradient(145deg,var(--fs-c1) 0%,var(--fs-c2) 45%,var(--fs-c3) 100%);
+  transition:--fs-c1 1s,--fs-c2 1s,--fs-c3 1s;
+}
+/* colour themes that rotate */
+.fashion-showcase.fs-theme-0{--fs-c1:#f5d0e4;--fs-c2:#e8b4d0;--fs-c3:#d4a0c8}
+.fashion-showcase.fs-theme-1{--fs-c1:#f5f0c0;--fs-c2:#e8d878;--fs-c3:#c8b040}
+.fashion-showcase.fs-theme-2{--fs-c1:#c8e8c0;--fs-c2:#90c888;--fs-c3:#509850}
+.fashion-showcase.fs-theme-3{--fs-c1:#c0d8f0;--fs-c2:#88a8e0;--fs-c3:#4060b8}
+.fashion-showcase.fs-theme-4{--fs-c1:#e8c8f0;--fs-c2:#c890d8;--fs-c3:#905ab0}
+
+@keyframes fsPetalA{0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(180deg) scale(1.08)}100%{transform:rotate(360deg) scale(1)}}
+@keyframes fsPetalB{0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(-180deg) scale(0.92)}100%{transform:rotate(-360deg) scale(1)}}
+
+.fs-petal{position:absolute;pointer-events:none;border-radius:60% 40% 55% 45%}
+
+.fs-left{
+  position:relative;z-index:2;
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:52px 24px 52px 40px;flex:0 0 auto;width:230px;
+}
+.fs-big-title{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(3rem,5.5vw,5rem);
+  line-height:0.92;letter-spacing:0.02em;
+  color:white;text-shadow:0 2px 24px rgba(80,20,60,0.22);
+}
+.fs-tagcard{
+  background:rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.4);
+  border-radius:16px;padding:16px 18px;backdrop-filter:blur(10px);max-width:200px;
+}
+.fs-tagcard h4{color:white;font-size:0.9rem;font-weight:600;margin-bottom:6px}
+.fs-tagcard p{color:rgba(255,255,255,0.82);font-size:0.7rem;line-height:1.5}
+.fs-center{flex:1;position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.fs-card{
+  width:min(255px,38vw);position:relative;
+  border-radius:24px 24px 0 0;overflow:hidden;
+  background:rgba(255,255,255,0.14);
+  border:1.5px solid rgba(255,255,255,0.4);border-bottom:none;
+  backdrop-filter:blur(4px);
+}
+.fs-card-img{
+  width:100%;aspect-ratio:3/4;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,0.08);
+}
+.fs-card-img img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity 0.45s ease}
+.fs-card-label{
+  position:absolute;bottom:0;left:0;right:0;
+  background:rgba(255,255,255,0.22);backdrop-filter:blur(10px);
+  padding:12px 0;text-align:center;
+  color:white;font-size:0.72rem;letter-spacing:0.22em;text-transform:uppercase;
+  border-top:1px solid rgba(255,255,255,0.28);
+}
+.fs-thumbs{
+  display:flex;gap:10px;align-items:center;justify-content:center;
+  padding:18px 0 22px;position:relative;z-index:2;
+}
+.fs-thumb{
+  width:50px;height:50px;border-radius:50%;
+  border:2.5px solid rgba(255,255,255,0.5);cursor:pointer;
+  overflow:hidden;flex-shrink:0;
+  transition:transform 0.22s,border-color 0.22s,box-shadow 0.22s,width 0.22s,height 0.22s;
+  background:rgba(255,255,255,0.12);
+}
+.fs-thumb:hover{transform:scale(1.1);border-color:white}
+.fs-thumb.fs-active{
+  border-color:white;transform:scale(1.18);
+  box-shadow:0 0 0 3px rgba(255,255,255,0.3);
+  width:64px;height:64px;
+}
+.fs-thumb img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.fs-right{
+  position:relative;z-index:2;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:40px 28px 40px 12px;gap:18px;flex:0 0 auto;width:108px;
+}
+.fs-vertical-text{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(2.8rem,4.5vw,4.2rem);
+  color:rgba(255,255,255,0.22);
+  writing-mode:vertical-rl;text-orientation:upright;
+  letter-spacing:-0.08em;user-select:none;
+  transition:color 0.5s;
+}
+.fs-like-btn{
+  width:52px;height:52px;border-radius:50%;
+  background:rgba(255,255,255,0.18);
+  border:1.5px solid rgba(255,255,255,0.4);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:background 0.2s,transform 0.15s;
+  backdrop-filter:blur(4px);flex-shrink:0;
+}
+.fs-like-btn:hover{background:rgba(255,255,255,0.3);transform:scale(1.08)}
+.fs-like-btn.fs-liked{background:rgba(220,60,110,0.42);border-color:rgba(220,60,110,0.7)}
+.fs-like-btn.fs-liked svg{transform:scale(1.18)}
+.fs-like-btn svg{width:22px;height:22px;transition:transform 0.15s}
+.fs-like-count{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(1.5rem,2.8vw,2.2rem);
+  color:white;letter-spacing:-0.5px;text-align:center;
+  text-shadow:0 2px 10px rgba(80,20,60,0.22);
+}
+.fs-dots{display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:4px}
+.fs-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:rgba(255,255,255,0.3);cursor:pointer;
+  transition:background 0.2s,transform 0.2s;border:none;padding:0;
+}
+.fs-dot.fs-dot-active{background:white;transform:scale(1.5)}
+/* colour-spin indicator ring */
+.fs-spin-ring{
+  position:absolute;bottom:18px;right:18px;z-index:3;
+  width:34px;height:34px;border-radius:50%;
+  border:2px solid rgba(255,255,255,0.35);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;
+  animation:fsRingSpin 4s linear infinite;
+  background:rgba(255,255,255,0.12);backdrop-filter:blur(6px);
+}
+.fs-spin-ring-inner{
+  width:18px;height:18px;border-radius:50%;
+  background:conic-gradient(#f5d0e4,#f0e060,#60c860,#6080e0,#c060e0,#f5d0e4);
+  animation:fsRingSpin 3s linear infinite reverse;
+}
+@keyframes fsRingSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@media(max-width:640px){
+  .fashion-showcase{flex-direction:column;min-height:auto}
+  .fs-left{width:100%;flex-direction:row;flex-wrap:wrap;padding:20px 20px 8px;gap:10px}
+  .fs-big-title{font-size:2.6rem}
+  .fs-tagcard{max-width:160px}
+  .fs-card{width:min(200px,68vw)}
+  .fs-right{flex-direction:row;width:100%;padding:10px 20px;justify-content:space-around}
+  .fs-vertical-text{writing-mode:horizontal-tb;font-size:2.2rem}
+  .fs-dots{flex-direction:row}
+}
+/* ============================ */
 
 /* SHOP PAGE */
 .shop-header{padding:100px 60px 40px;background:var(--bg)}
@@ -737,6 +787,21 @@ footer{background:var(--black);padding:80px 60px 40px}
   .cart-drawer{width:100%}
 }
 </style>
+<script>
+// Auth helpers for compat SDK
+const GoogleAuthProvider = firebase.auth.GoogleAuthProvider;
+function onAuthStateChanged(a, cb) { a.onAuthStateChanged(cb); }
+function signOut(a) { return a.signOut(); }
+async function signInWithPopup(a, p) { return a.signInWithPopup(p); }
+async function signInWithEmailAndPassword(a, e, pw) { return a.signInWithEmailAndPassword(e, pw); }
+async function createUserWithEmailAndPassword(a, e, pw) { return a.createUserWithEmailAndPassword(e, pw); }
+async function signInWithPhoneNumber(a, ph, rec) { return a.signInWithPhoneNumber(ph, rec); }
+class RecaptchaVerifier {
+  constructor(el, opts, app) { this._v = new firebase.auth.RecaptchaVerifier(el, opts, app); }
+  render() { return this._v.render(); }
+  verify() { return this._v.verify(); }
+}
+</script>
 </head>
 <body>
 
@@ -761,6 +826,9 @@ footer{background:var(--black);padding:80px 60px 40px}
     <li><a onclick="showPage('admin')" id="nl-admin">Admin</a></li>
   </ul>
   <div class="nav-right">
+    <button class="nav-icon-btn" id="authUserBtn" onclick="openLoginPopup(null)" title="Sign In">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </button>
     <button class="nav-icon-btn" onclick="openSearchPage()" title="Search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     </button>
@@ -923,7 +991,57 @@ footer{background:var(--black);padding:80px 60px 40px}
 
 <!-- ===== HOME PAGE ===== -->
 <div class="page active" id="page-home">
-  <!-- HERO -->
+
+  <!-- ===== HERO SLIDESHOW (shown when slides are uploaded) ===== -->
+  <section class="hero-slideshow" id="heroSlideshow">
+    <!-- Slides injected by JS -->
+    <div class="hs-dots" id="hsDots"></div>
+  </section>
+
+  <!-- ===== FASHION SHOWCASE (moved to top — shown when looks are uploaded) ===== -->
+  <div class="fashion-showcase" id="fashionShowcase" style="display:none">
+    <!-- Rotating petals -->
+    <div class="fs-petal" id="fsPetal1" style="width:210px;height:210px;background:rgba(180,60,140,0.2);top:-70px;left:100px;animation:fsPetalA 18s linear infinite"></div>
+    <div class="fs-petal" id="fsPetal2" style="width:155px;height:155px;background:rgba(200,80,160,0.18);top:-15px;left:55px;animation:fsPetalB 24s linear infinite;border-radius:40% 60% 50% 50%"></div>
+    <div class="fs-petal" id="fsPetal3" style="width:230px;height:230px;background:rgba(220,100,180,0.18);top:-90px;right:90px;animation:fsPetalA 20s linear infinite 2s"></div>
+    <div class="fs-petal" id="fsPetal4" style="width:165px;height:165px;background:rgba(160,60,140,0.2);top:15px;right:50px;animation:fsPetalB 22s linear infinite"></div>
+    <div class="fs-petal" id="fsPetal5" style="width:110px;height:110px;background:rgba(200,100,180,0.15);bottom:50px;left:25px;animation:fsPetalA 28s linear infinite 4s"></div>
+    <!-- LEFT -->
+    <div class="fs-left">
+      <div class="fs-big-title" id="fsTitle">Summer<br>bensa<br>cool<br>outfit</div>
+      <div class="fs-tagcard">
+        <h4>We follow trends</h4>
+        <p id="fsTagDesc">A high-fashion studio portrait of a female model wearing a soft satin ensemble</p>
+      </div>
+    </div>
+    <!-- CENTER -->
+    <div class="fs-center">
+      <div class="fs-card">
+        <div class="fs-card-img" id="fsCenterImg">
+          <span style="font-size:7rem">👗</span>
+        </div>
+        <div class="fs-card-label">collection</div>
+      </div>
+      <div class="fs-thumbs" id="fsThumbs"></div>
+    </div>
+    <!-- RIGHT -->
+    <div class="fs-right">
+      <div class="fs-vertical-text" id="fsVertText">YEE</div>
+      <div class="fs-like-btn" id="fsLikeBtn" onclick="fsToggleLike()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+          <path id="fsHeartPath" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+        </svg>
+      </div>
+      <div class="fs-like-count" id="fsLikeCount">2,273</div>
+      <div class="fs-dots" id="fsDots"></div>
+    </div>
+    <!-- Colour spin ring indicator -->
+    <div class="fs-spin-ring" title="Colour rotating" onclick="fsNextTheme()">
+      <div class="fs-spin-ring-inner"></div>
+    </div>
+  </div>
+
+  <!-- ORIGINAL HERO (shown when no slideshow slides uploaded) -->
   <section class="hero" id="hero-section">
     <div class="hero-particles" id="heroParticles"></div>
     <div class="hero-left">
@@ -961,9 +1079,9 @@ footer{background:var(--black);padding:80px 60px 40px}
   <!-- MARQUEE -->
   <div class="marquee-bar">
     <div class="marquee-track" id="marqueeTrack">
-      <span>Luxury Sneakers</span><span>Premium Leather</span><span>Wireless Earbuds</span>
+      <span>Premium Shoes</span><span>Premium Leather</span><span>Wireless Earbuds</span>
       <span>Phone Cases</span><span>Smart Accessories</span><span>Streetwear</span>
-      <span>Chargers & Cables</span><span>Free Delivery</span><span>Luxury Sneakers</span>
+      <span>Chargers & Cables</span><span>Free Delivery</span><span>Premium Shoes</span>
       <span>Premium Leather</span><span>Wireless Earbuds</span><span>Phone Cases</span>
       <span>Smart Accessories</span><span>Streetwear</span><span>Chargers & Cables</span><span>Free Delivery</span>
     </div>
@@ -1037,8 +1155,8 @@ footer{background:var(--black);padding:80px 60px 40px}
       <div>
         <p class="footer-col-title">Categories</p>
         <ul class="footer-links">
-          <li><a onclick="showCategoryPage('Luxury Sneakers')">Luxury Sneakers</a></li>
-          <li><a onclick="showCategoryPage('Streetwear Shoes')">Streetwear Shoes</a></li>
+          <li><a onclick="showCategoryPage('Premium Shoes')">Premium Shoes</a></li>
+          <li><a onclick="showCategoryPage('Everyday Core')">Everyday Core</a></li>
           <li><a onclick="showCategoryPage('Phone Cases')">Phone Cases</a></li>
           <li><a onclick="showCategoryPage('Wireless Earbuds')">Earbuds</a></li>
         </ul>
@@ -1046,7 +1164,7 @@ footer{background:var(--black);padding:80px 60px 40px}
       <div>
         <p class="footer-col-title">Contact</p>
         <ul class="footer-links">
-          <li><a href="mailto:support@shoemob.in">support@shoemob.in</a></li>
+          <li><a href="/cdn-cgi/l/email-protection#a1d2c9cec4cccec3c8cfc5c8c0e1c6ccc0c8cd8fc2cecc"><span class="__cf_email__" data-cfemail="63100b0c060e0c010a0d070a0223040e020a0f4d000c0e">[email&#160;protected]</span></a></li>
           <li><a href="tel:+919222955134">+91 9222 955 134</a></li>
           <li><a href="tel:+918320471216">+91 8320 471 216</a></li>
         </ul>
@@ -1074,9 +1192,9 @@ footer{background:var(--black);padding:80px 60px 40px}
     </div>
     <select class="filter-select" id="shopCategory" onchange="renderShop()">
       <option value="">All Categories</option>
-      <option value="Luxury Sneakers">Luxury Sneakers</option>
-      <option value="Streetwear Shoes">Streetwear Shoes</option>
       <option value="Premium Shoes">Premium Shoes</option>
+      <option value="Everyday Core">Everyday Core</option>
+      <option value="Sports Shoes">Sports Shoes</option>
       <option value="Occasional Wear Shoes">Occasional Wear Shoes</option>
       <option value="Phone Cases">Phone Cases</option>
       <option value="Wireless Earbuds">Wireless Earbuds</option>
@@ -1177,13 +1295,13 @@ footer{background:var(--black);padding:80px 60px 40px}
     <div class="about-hero-text">
       <p class="section-label">Our Story</p>
       <h1 class="about-hero-title">SHOE<br>MOB</h1>
-      <p class="about-hero-body">Born from the streets of India, SHOEMOB is where premium footwear meets elite mobile accessories. We believe your shoes and your phone are the two things that tell the world who you are — so we curate both, ruthlessly well.</p>
+      <p class="about-hero-body" id="about-story-text">Born from the streets of India, SHOEMOB is where premium footwear meets elite mobile accessories. We believe your shoes and your phone are the two things that tell the world who you are — so we curate both, ruthlessly well.</p>
     </div>
     <div class="about-visual">
-      <div class="about-vis-block"><div class="about-vis-num">200+</div><div class="about-vis-label">Shoe Styles</div></div>
-      <div class="about-vis-block"><div class="about-vis-num">150+</div><div class="about-vis-label">Accessories</div></div>
-      <div class="about-vis-block"><div class="about-vis-num">5K+</div><div class="about-vis-label">Customers</div></div>
-      <div class="about-vis-block"><div class="about-vis-num">100%</div><div class="about-vis-label">Authentic</div></div>
+      <div class="about-vis-block"><div class="about-vis-num" id="about-stat1-num">200+</div><div class="about-vis-label" id="about-stat1-label">Shoe Styles</div></div>
+      <div class="about-vis-block"><div class="about-vis-num" id="about-stat2-num">150+</div><div class="about-vis-label" id="about-stat2-label">Accessories</div></div>
+      <div class="about-vis-block"><div class="about-vis-num" id="about-stat3-num">5K+</div><div class="about-vis-label" id="about-stat3-label">Customers</div></div>
+      <div class="about-vis-block"><div class="about-vis-num" id="about-stat4-num">100%</div><div class="about-vis-label" id="about-stat4-label">Authentic</div></div>
     </div>
   </div>
   <div class="about-mission">
@@ -1192,16 +1310,16 @@ footer{background:var(--black);padding:80px 60px 40px}
       <h2 class="section-title">Built for the<br><em>bold & connected.</em></h2>
     </div>
     <div>
-      <p style="font-size:0.95rem;line-height:1.9;color:var(--muted);margin-bottom:20px">At SHOEMOB, we don't just sell products. We curate lifestyles. Every sneaker, every cable, every earbud is chosen with obsessive attention to quality, design, and value.</p>
-      <p style="font-size:0.95rem;line-height:1.9;color:var(--muted)">From luxury leather shoes for your big day to wireless earbuds for your morning grind — we've got every step of your day covered.</p>
+      <p style="font-size:0.95rem;line-height:1.9;color:var(--muted);margin-bottom:20px" id="about-mission-text1">At SHOEMOB, we don't just sell products. We curate lifestyles. Every sneaker, every cable, every earbud is chosen with obsessive attention to quality, design, and value.</p>
+      <p style="font-size:0.95rem;line-height:1.9;color:var(--muted)" id="about-mission-text2">From luxury leather shoes for your big day to wireless earbuds for your morning grind — we've got every step of your day covered.</p>
     </div>
   </div>
   <div class="about-values">
     <div class="reveal"><p class="section-label">Why Choose Us</p><h2 class="section-title">Our <em>Values</em></h2></div>
     <div class="values-grid">
-      <div class="value-card reveal"><div class="value-icon">✦</div><h3 class="value-title">Premium Quality</h3><p class="value-desc">Every product is carefully sourced and quality-checked before it reaches your hands.</p></div>
-      <div class="value-card reveal"><div class="value-icon">💬</div><h3 class="value-title">Easy Buying</h3><p class="value-desc">No complicated checkout. Just WhatsApp us and we'll sort everything — fast.</p></div>
-      <div class="value-card reveal"><div class="value-icon">🚀</div><h3 class="value-title">Fast Delivery</h3><p class="value-desc">Quick dispatch and reliable delivery across India. Your order, your timeline.</p></div>
+      <div class="value-card reveal"><div class="value-icon">✦</div><h3 class="value-title" id="about-val1-title">Premium Quality</h3><p class="value-desc" id="about-val1-desc">Every product is carefully sourced and quality-checked before it reaches your hands.</p></div>
+      <div class="value-card reveal"><div class="value-icon">💬</div><h3 class="value-title" id="about-val2-title">Easy Buying</h3><p class="value-desc" id="about-val2-desc">No complicated checkout. Just WhatsApp us and we'll sort everything — fast.</p></div>
+      <div class="value-card reveal"><div class="value-icon">🚀</div><h3 class="value-title" id="about-val3-title">Fast Delivery</h3><p class="value-desc" id="about-val3-desc">Quick dispatch and reliable delivery across India. Your order, your timeline.</p></div>
     </div>
   </div>
   <footer style="background:var(--black);padding:60px;text-align:center">
@@ -1236,10 +1354,10 @@ footer{background:var(--black);padding:80px 60px 40px}
     <div class="contact-left">
       <p class="section-label">Contact Info</p>
       <h2 class="contact-left-title">Get in touch with us</h2>
-      <div class="contact-item"><span class="contact-item-icon">📧</span><div><p class="contact-item-label">Email</p><p class="contact-item-value"><a href="mailto:support@shoemob.in">support@shoemob.in</a></p></div></div>
-      <div class="contact-item"><span class="contact-item-icon">📞</span><div><p class="contact-item-label">Phone — Shoes</p><p class="contact-item-value"><a href="tel:+919222955134">+91 9222 955 134</a></p></div></div>
-      <div class="contact-item"><span class="contact-item-icon">📞</span><div><p class="contact-item-label">Phone — Accessories</p><p class="contact-item-value"><a href="tel:+918320471216">+91 8320 471 216</a></p></div></div>
-      <div class="contact-item"><span class="contact-item-icon">🕐</span><div><p class="contact-item-label">Hours</p><p class="contact-item-value">Mon – Sat, 9am – 9pm IST</p></div></div>
+      <div class="contact-item"><span class="contact-item-icon">📧</span><div><p class="contact-item-label">Email</p><p class="contact-item-value"><a id="contact-email-link" href="/cdn-cgi/l/email-protection#cab9a2a5afa7a5a8a3a4aea3ab8aada7aba3a6e4a9a5a7" id="contact-email-val"><span class="__cf_email__" data-cfemail="91e2f9fef4fcfef3f8fff5f8f0d1f6fcf0f8fdbff2fefc">[email&#160;protected]</span></a></p></div></div>
+      <div class="contact-item"><span class="contact-item-icon">📞</span><div><p class="contact-item-label">Phone — Shoes</p><p class="contact-item-value"><a id="contact-phone1-link" href="tel:+919222955134"><span id="contact-phone1-val">+91 9222 955 134</span></a></p></div></div>
+      <div class="contact-item"><span class="contact-item-icon">📞</span><div><p class="contact-item-label">Phone — Accessories</p><p class="contact-item-value"><a id="contact-phone2-link" href="tel:+918320471216"><span id="contact-phone2-val">+91 8320 471 216</span></a></p></div></div>
+      <div class="contact-item"><span class="contact-item-icon">🕐</span><div><p class="contact-item-label">Hours</p><p class="contact-item-value" id="contact-hours-val">Mon – Sat, 9am – 9pm IST</p></div></div>
     </div>
     <div class="contact-right">
       <p class="section-label">Send a Message</p>
@@ -1335,6 +1453,7 @@ footer{background:var(--black);padding:80px 60px 40px}
     <button class="admin-mobile-tab" onclick="adminSection('orders')">🛍️ Orders</button>
     <button class="admin-mobile-tab" onclick="adminSection('bis')">🔔 Notify</button>
     <button class="admin-mobile-tab" onclick="adminSection('reviews')">⭐ Reviews</button>
+    <button class="admin-mobile-tab" onclick="adminSection('categories-mgmt')">🗂️ Categories</button>
     <button class="admin-mobile-tab" onclick="adminSection('settings')">⚙️ Settings</button>
     <button class="admin-mobile-tab" onclick="adminLogout()">🚪 Logout</button>
   </div>
@@ -1364,6 +1483,10 @@ footer{background:var(--black);padding:80px 60px 40px}
       <div class="admin-nav-item" onclick="adminSection('reviews')" id="asn-reviews">
         <span class="nav-icon">⭐</span> Reviews
         <div class="admin-nav-tooltip">Reviews</div>
+      </div>
+      <div class="admin-nav-item" onclick="adminSection('categories-mgmt')" id="asn-categories-mgmt">
+        <span class="nav-icon">🗂️</span> Categories
+        <div class="admin-nav-tooltip">Manage Categories</div>
       </div>
       <div class="admin-nav-item" onclick="adminSection('settings')" id="asn-settings">
         <span class="nav-icon">⚙️</span> Settings
@@ -1411,7 +1534,7 @@ footer{background:var(--black);padding:80px 60px 40px}
               <div class="form-group">
                 <label class="form-label">Category</label>
                 <select class="form-select" id="ap-cat">
-                  <option>Luxury Sneakers</option><option>Streetwear Shoes</option><option>Premium Shoes</option><option>Occasional Wear Shoes</option>
+                  <option>Premium Shoes</option><option>Everyday Core</option><option>Sports Shoes</option><option>Occasional Wear Shoes</option>
                   <option>Phone Cases</option><option>Wireless Earbuds</option><option>Charging Accessories</option><option>Smartwatch Accessories</option>
                 </select>
               </div>
@@ -1475,6 +1598,24 @@ footer{background:var(--black);padding:80px 60px 40px}
           <div id="adminReviewsList"><p style="color:var(--muted)">Loading reviews...</p></div>
         </div>
       </div>
+      <!-- CATEGORIES MANAGEMENT -->
+      <div class="admin-section" id="as-categories-mgmt">
+        <h1 class="admin-section-title">Category Management</h1>
+        <p class="admin-section-sub">Add new categories or delete existing ones.</p>
+        <div class="admin-card" style="max-width:560px">
+          <p class="admin-card-title" style="margin-bottom:16px">➕ Add New Category</p>
+          <div style="display:flex;gap:10px;margin-bottom:8px">
+            <input id="newCatName" type="text" placeholder="e.g. Running Shoes" class="form-input" style="flex:1"/>
+            <button onclick="addCategory()" class="btn-admin-primary" style="white-space:nowrap">+ Add</button>
+          </div>
+          <p style="font-size:0.75rem;color:var(--muted)">Category will be available in Add Product dropdown immediately.</p>
+        </div>
+        <div class="admin-card" style="max-width:560px;margin-top:24px">
+          <p class="admin-card-title" style="margin-bottom:16px">📋 All Categories</p>
+          <div id="adminCategoriesList"><p style="color:var(--muted);font-style:italic">Loading...</p></div>
+        </div>
+      </div>
+
       <!-- SETTINGS -->
       <div class="admin-section" id="as-settings">
         <h1 class="admin-section-title">Site Settings</h1>
@@ -1520,6 +1661,84 @@ footer{background:var(--black);padding:80px 60px 40px}
           <br/>
           <img id="welcomeImgPreview" src="" style="display:none;max-width:100%;max-height:200px;border:1px solid var(--border);margin-top:8px"/>
         </div>
+
+        <!-- HERO SLIDESHOW ADMIN -->
+        <div class="admin-card" style="max-width:680px;margin-top:24px">
+          <p class="admin-card-title" style="margin-bottom:4px">🎬 Hero Slideshow (6 Slides)</p>
+          <p style="font-size:0.78rem;color:var(--muted);margin-bottom:20px">Each slide has 2 images: <strong>Product Image</strong> (foreground shoe/product) + <strong>Background Image</strong>. Slides auto-rotate every 2 seconds with a fade effect. Upload any or all 6 slides.</p>
+          <div id="heroSlidesAdminWrap">
+            <!-- 6 slide sections rendered by JS -->
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+            <button class="btn-admin-primary" onclick="saveHeroSlides()">💾 Save Slides</button>
+            <button onclick="clearHeroSlides()" style="background:#e53935;color:white;border:none;padding:10px 18px;font-family:'Outfit',sans-serif;font-size:0.78rem;font-weight:600;cursor:pointer;border-radius:4px">🗑 Clear All Slides</button>
+          </div>
+          <p id="heroSlidesStatus" style="font-size:0.75rem;color:var(--muted);margin-top:10px"></p>
+        </div>
+
+        <!-- FASHION SHOWCASE ADMIN -->
+        <div class="admin-card" style="max-width:560px;margin-top:24px">
+          <p class="admin-card-title" style="margin-bottom:8px">👗 Fashion Showcase Section</p>
+          <p style="font-size:0.78rem;color:var(--muted);margin-bottom:16px">Upload outfit images for the rotating colour showcase at the bottom of the home page. Max 8 looks. The background colour auto-rotates every 4 seconds.</p>
+          <div class="form-group">
+            <label class="form-label">Left Title (e.g. Summer bensa cool outfit)</label>
+            <input class="form-input" type="text" id="fs-admin-title" placeholder="Summer bensa cool outfit"/>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tag Description</label>
+            <input class="form-input" type="text" id="fs-admin-desc" placeholder="A high-fashion studio portrait..."/>
+          </div>
+          <label class="form-label" style="margin-bottom:6px;display:block">Upload Look Images</label>
+          <input type="file" accept="image/*" multiple id="fsImagesInput" style="display:block;margin-bottom:12px" onchange="uploadFashionLooks(event)"/>
+          <div id="fsAdminPreview" style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0"></div>
+          <p id="fsAdminStatus" style="font-size:0.75rem;color:var(--muted);margin-bottom:12px"></p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn-admin-primary" onclick="saveFashionSettings()">Save Settings</button>
+            <button onclick="clearFashionLooks()" style="background:#e53935;color:white;border:none;padding:10px 18px;font-family:'Outfit',sans-serif;font-size:0.78rem;font-weight:600;cursor:pointer;border-radius:4px">Clear All Looks</button>
+          </div>
+        </div>
+
+        <!-- ABOUT US EDITOR -->
+        <div class="admin-card" style="max-width:560px;margin-top:24px">
+          <p class="admin-card-title" style="margin-bottom:16px">📝 Edit About Us Page</p>
+          <div class="form-group"><label class="form-label">Our Story Text</label><textarea class="form-input" id="set-about-story" rows="3" style="resize:vertical"></textarea></div>
+          <div class="form-group"><label class="form-label">Mission Text 1</label><textarea class="form-input" id="set-about-mission1" rows="2" style="resize:vertical"></textarea></div>
+          <div class="form-group"><label class="form-label">Mission Text 2</label><textarea class="form-input" id="set-about-mission2" rows="2" style="resize:vertical"></textarea></div>
+          <p style="font-size:0.8rem;font-weight:600;color:var(--black);margin:12px 0 8px">Stats (e.g. 200+, Shoe Styles)</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+            <input class="form-input" id="set-stat1-num" placeholder="200+"/>
+            <input class="form-input" id="set-stat1-label" placeholder="Shoe Styles"/>
+            <input class="form-input" id="set-stat2-num" placeholder="150+"/>
+            <input class="form-input" id="set-stat2-label" placeholder="Accessories"/>
+            <input class="form-input" id="set-stat3-num" placeholder="5K+"/>
+            <input class="form-input" id="set-stat3-label" placeholder="Customers"/>
+            <input class="form-input" id="set-stat4-num" placeholder="100%"/>
+            <input class="form-input" id="set-stat4-label" placeholder="Authentic"/>
+          </div>
+          <p style="font-size:0.8rem;font-weight:600;color:var(--black);margin:12px 0 8px">Values Cards</p>
+          <div class="form-group"><label class="form-label">Value 1 Title</label><input class="form-input" id="set-val1-title" placeholder="Premium Quality"/></div>
+          <div class="form-group"><label class="form-label">Value 1 Description</label><input class="form-input" id="set-val1-desc" placeholder="Description..."/></div>
+          <div class="form-group"><label class="form-label">Value 2 Title</label><input class="form-input" id="set-val2-title" placeholder="Easy Buying"/></div>
+          <div class="form-group"><label class="form-label">Value 2 Description</label><input class="form-input" id="set-val2-desc" placeholder="Description..."/></div>
+          <div class="form-group"><label class="form-label">Value 3 Title</label><input class="form-input" id="set-val3-title" placeholder="Fast Delivery"/></div>
+          <div class="form-group"><label class="form-label">Value 3 Description</label><input class="form-input" id="set-val3-desc" placeholder="Description..."/></div>
+          <button class="btn-admin-primary" onclick="saveAboutSettings()">💾 Save About Us</button>
+        </div>
+
+        <!-- CONTACT INFO EDITOR -->
+        <div class="admin-card" style="max-width:560px;margin-top:24px">
+          <p class="admin-card-title" style="margin-bottom:16px">📞 Edit Contact Info</p>
+          <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="set-contact-email" placeholder="shoemobindia@gmail.com"/></div>
+          <div class="form-group"><label class="form-label">Phone — Shoes</label><input class="form-input" id="set-contact-phone1" placeholder="+91 9222 955 134"/></div>
+          <div class="form-group"><label class="form-label">Phone — Accessories</label><input class="form-input" id="set-contact-phone2" placeholder="+91 8320 471 216"/></div>
+          <div class="form-group"><label class="form-label">Working Hours</label><input class="form-input" id="set-contact-hours" placeholder="Mon – Sat, 9am – 9pm IST"/></div>
+          <button class="btn-admin-primary" onclick="saveContactSettings()">💾 Save Contact Info</button>
+        </div>
+        <div class="admin-card" style="max-width:560px;margin-top:24px;border:2px solid #ff9800">
+          <p class="admin-card-title" style="margin-bottom:8px">⚠️ Fix Category Names (Run Once)</p>
+          <p style="font-size:0.78rem;color:var(--muted);margin-bottom:16px">Click this button ONCE to update all products in Firebase to the new category names. After running, the old categories will disappear.</p>
+          <button onclick="migrateCategoryNames()" style="background:#ff9800;color:white;border:none;padding:12px 24px;font-family:'Outfit',sans-serif;font-weight:700;font-size:0.85rem;cursor:pointer;border-radius:4px">🔄 Update Category Names in Firebase</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1546,9 +1765,8 @@ window._moduleReady = false;
  'applyCoupon','closeWelcomePopup','addCoupon','deleteCoupon','uploadWelcomeImage',
  'initCursorSticker','initBSCarousel',
  'initVideoIntro','skipVideoIntro',
- 'openSearchPage','searchCatFilter','runSearchPage','clearSearch',
- 'cancelOrder','renderHome','renderAllCategories','renderWishlist',
- 'compressImage','bsScroll',
+ 'uploadFashionLooks','saveFashionSettings','clearFashionLooks','initFashionShowcase','fsToggleLike','fsNextTheme',
+ 'initHeroSlideshow','saveHeroSlides','clearHeroSlides','uploadHeroSlideImg','renderHeroSlidesAdmin',
 ].forEach(fn=>{
   window[fn] = function(...args){
     if(window._moduleReady && window['_real_'+fn]){
@@ -1576,6 +1794,19 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
+const auth = firebase.auth();
+
+// ADMIN EMAIL — only this email gets admin access
+const ADMIN_EMAIL = 'shoemobindia@gmail.com';
+
+// Current logged in user
+let currentUser = null;
+
+// Listen to auth state
+auth.onAuthStateChanged(user => {
+  currentUser = user;
+  updateAuthUI();
+});
 
 // ============================================================
 // DATA
@@ -1599,6 +1830,7 @@ function initFirebase(){
   const productsRef = db.collection('products');
   productsRef.onSnapshot((snapshot) => {
     products = snapshot.docs.map(d => ({...d.data(), _docId: d.id}));
+    loadCustomCategoriesOnInit(); // load custom cats and update dropdowns
     // Refresh whichever page is active
     const activePage = document.querySelector('.page.active');
     if(activePage){
@@ -1656,9 +1888,9 @@ function showLoading(show){
 }
 
 const CATEGORIES_META = {
-  'Luxury Sneakers':      {icon:'👟', desc:'Handcrafted premium sneakers for the discerning few.'},
-  'Streetwear Shoes':     {icon:'🥿', desc:'Bold silhouettes for the streets. Zero compromise on style.'},
-  'Premium Shoes':{icon:'👞', desc:'Full-grain leather for your best moments.'},
+  'Premium Shoes':      {icon:'👟', desc:'Handcrafted premium sneakers for the discerning few.'},
+  'Everyday Core':     {icon:'🥿', desc:'Bold silhouettes for the streets. Zero compromise on style.'},
+  'Sports Shoes':{icon:'👞', desc:'Full-grain leather for your best moments.'},
   'Occasional Wear Shoes':{icon:'👠', desc:'Stylish shoes for weddings, parties and special occasions.'},
   'Phone Cases':          {icon:'📱', desc:'Slim, rugged, and stylish protection for every device.'},
   'Wireless Earbuds':     {icon:'🎧', desc:'Immersive audio. Total freedom. Zero wires.'},
@@ -1720,7 +1952,7 @@ function copyProductLink(){
 // ============================================================
 // INSTAGRAM FOOTER
 // ============================================================
-let siteSettings = {instagram:'', banner:''};
+let siteSettings = {instagram:'', banner:'', fashionShowcase:{title:'Summer bensa cool outfit',desc:'A high-fashion studio portrait of a female model wearing a soft satin ensemble',looks:[]}, heroSlides: Array(6).fill(null).map(()=>({product:'',bg:''})) };
 
 function openInstagram(){
   const ig = siteSettings.instagram;
@@ -1730,9 +1962,11 @@ function openInstagram(){
 
 async function loadSettings(){
   try {
-    const snap = await db.collection('settings'.get().doc('site'));
+    const snap = await db.collection('settings').doc('site').get();
     if(snap.exists()){
       siteSettings = snap.data();
+      if(!siteSettings.fashionShowcase) siteSettings.fashionShowcase = {title:'Summer bensa cool outfit',desc:'A high-fashion studio portrait of a female model wearing a soft satin ensemble',looks:[]};
+      if(!siteSettings.heroSlides) siteSettings.heroSlides = Array(6).fill(null).map(()=>({product:'',bg:''}));
       applySettings();
       // Populate admin form if open
       const igEl = document.getElementById('set-instagram');
@@ -1744,6 +1978,10 @@ async function loadSettings(){
         const prev = document.getElementById('welcomeImgPreview');
         if(prev){ prev.src = siteSettings.welcomePopupImage; prev.style.display='block'; }
       }
+      // Init fashion showcase with loaded data
+      initFashionShowcase();
+      // Init hero slideshow with loaded data
+      initHeroSlideshow();
     }
   } catch(e){}
 }
@@ -1774,8 +2012,7 @@ async function saveSettings(){
   const instagram = document.getElementById('set-instagram').value.trim().replace('@','');
   const banner = document.getElementById('set-banner').value.trim();
   try {
-    // compat: firebase functions available via db
-    // Preserve existing settings like welcomePopupImage
+        // Preserve existing settings like welcomePopupImage
     const updated = {...siteSettings, instagram, banner};
     await db.collection('settings').doc('site').set(updated);
     siteSettings = updated;
@@ -1830,7 +2067,7 @@ window.addEventListener('popstate', (e)=>{
 function filterAndShowShop(type){
   showPage('shop');
   const catSel = document.getElementById('shopCategory');
-  if(type==='shoes') catSel.value='Luxury Sneakers';
+  if(type==='shoes') catSel.value='Premium Shoes';
   else catSel.value='Phone Cases';
   shopCurrentPage=1;
   renderShop();
@@ -1925,7 +2162,7 @@ function showProductDetail(id){
 
   // WA btn
   const isOOS = p.stock==='outofstock';
-  const isShoe = ['Luxury Sneakers','Streetwear Shoes','Premium Shoes','Occasional Wear Shoes'].includes(p.category);
+  const isShoe = ['Premium Shoes','Everyday Core','Sports Shoes','Occasional Wear Shoes'].includes(p.category);
   const waNum = isShoe ? '+919222955134' : '+918320471216';
   const buyBtn = document.getElementById('detailBuyBtn');
   buyBtn.disabled = isOOS;
@@ -1963,7 +2200,7 @@ let appliedCoupon = null;
 
 async function loadCoupons(){
   try {
-    const snap = await db.collection('settings'.get().doc('coupons'));
+    const snap = await db.collection('settings').doc('coupons').get();
     if(snap.exists()) coupons = snap.data().list || {};
     loadAdminCoupons(); // refresh admin list
   } catch(e){}
@@ -1971,8 +2208,7 @@ async function loadCoupons(){
 
 async function saveCoupons(list){
   try {
-    // compat: firebase functions available via db
-    await db.collection('settings').doc('coupons').set({list});
+        await db.collection('settings').doc('coupons').set({list});
     coupons = list;
     showToast('Coupons saved ✓');
   } catch(e){ showToast('Error: '+e.message); }
@@ -2017,13 +2253,17 @@ function updateBiTotal(){
 let pendingBuyAction = null; // stores {product, size, type:'single'|'cart'}
 
 function openBuyerInfo(product, size){
-  pendingBuyAction = {product, size, type:'single'};
-  _showBuyerInfoModal();
+  requireLogin(()=>{
+    pendingBuyAction = {product, size, type:'single'};
+    _showBuyerInfoModal();
+  });
 }
 
 function openBuyerInfoCart(){
-  pendingBuyAction = {type:'cart'};
-  _showBuyerInfoModal();
+  requireLogin(()=>{
+    pendingBuyAction = {type:'cart'};
+    _showBuyerInfoModal();
+  });
 }
 
 function _showBuyerInfoModal(){
@@ -2079,8 +2319,7 @@ async function submitBuyerInfo(){
     discount: appliedCoupon?.discount||0 };
 
   try {
-    // compat: firebase functions available via db
-    await db.collection('buyers').add({ ...window._pendingBuyer, createdAt: Date.now() });
+        await db.collection('buyers').add({ ...window._pendingBuyer, createdAt: Date.now() });
   } catch(e){}
 
   closeBuyerInfo();
@@ -2093,7 +2332,7 @@ async function submitBuyerInfo(){
 }
 
 function _singleBuyWA(p, size, name, phone, address){
-  const isShoe = ['Luxury Sneakers','Streetwear Shoes','Premium Shoes','Occasional Wear Shoes'].includes(p.category);
+  const isShoe = ['Premium Shoes','Everyday Core','Sports Shoes','Occasional Wear Shoes'].includes(p.category);
   const waNum = isShoe ? '+919222955134' : '+918320471216';
   const sizeStr = size ? ` | Size: ${size}` : '';
   let price = p.price;
@@ -2271,8 +2510,7 @@ async function uploadWelcomeImage(e){
   if(!f) return;
   compressImage(f,800,0.8).then(async compressed=>{
     try {
-      // compat: firebase functions available via db
-      siteSettings.welcomePopupImage = compressed;
+            siteSettings.welcomePopupImage = compressed;
       await db.collection('settings').doc('site').set(siteSettings);
       document.getElementById('welcomeImgPreview').src = compressed;
       document.getElementById('welcomeImgPreview').style.display='block';
@@ -2280,6 +2518,392 @@ async function uploadWelcomeImage(e){
     } catch(e){ showToast('Error: '+e.message); }
   });
 }
+
+// ============================================================
+// HERO SLIDESHOW SYSTEM
+// ============================================================
+let hsCurrentSlide = 0;
+let hsTimer        = null;
+// siteSettings.heroSlides = [{product:'url', bg:'url'}, ...] — 6 slots
+
+function initHeroSlideshow(){
+  const slides  = (siteSettings.heroSlides || []).filter(s => s && (s.product || s.bg));
+  const section = document.getElementById('heroSlideshow');
+  const hero    = document.getElementById('hero-section');
+  if(!section) return;
+
+  if(slides.length === 0){
+    section.style.display = 'none';
+    if(hero) hero.style.display = '';
+    return;
+  }
+
+  // Hide original hero, show slideshow
+  if(hero) hero.style.display = 'none';
+  section.style.display = 'block';
+
+  // Build slides HTML
+  const wrap = document.getElementById('hsDots').parentElement;
+  // Remove old slides (keep dots div)
+  Array.from(wrap.querySelectorAll('.hero-slide')).forEach(s=>s.remove());
+
+  slides.forEach((slide, i) => {
+    const div = document.createElement('div');
+    div.className = 'hero-slide' + (i===0?' hs-active':'');
+    div.dataset.idx = i;
+    div.innerHTML = `
+      <div class="hero-slide-bg" style="background-image:url('${slide.bg||''}')"></div>
+      <div class="hero-slide-text">
+        <p class="hero-slide-label">New Collection 2026</p>
+        <h1 class="hero-slide-title">SHOE<br><span style="font-style:italic">meets</span><br>MOB</h1>
+        <div class="hero-slide-ctas">
+          <button class="btn-white" onclick="filterAndShowShop('shoes')">Shop Shoes</button>
+          <button class="btn-outline-white" onclick="filterAndShowShop('accessories')">Shop Accessories</button>
+        </div>
+      </div>
+      ${slide.product ? `<div class="hero-slide-product"><img src="${slide.product}" alt="Product"/></div>` : ''}
+    `;
+    // insert before dots
+    wrap.insertBefore(div, document.getElementById('hsDots'));
+  });
+
+  // Dots
+  const dotsEl = document.getElementById('hsDots');
+  dotsEl.innerHTML = slides.map((_,i)=>
+    `<button class="hs-dot${i===0?' active':''}" onclick="hsGoTo(${i})"></button>`
+  ).join('');
+
+  hsCurrentSlide = 0;
+  if(hsTimer) clearInterval(hsTimer);
+  hsTimer = setInterval(hsNext, 2000);
+}
+
+function hsNext(){
+  const slides = document.querySelectorAll('#heroSlideshow .hero-slide');
+  if(!slides.length) return;
+  const next = (hsCurrentSlide + 1) % slides.length;
+  hsGoTo(next);
+}
+
+function hsGoTo(idx){
+  const slides = document.querySelectorAll('#heroSlideshow .hero-slide');
+  const dots   = document.querySelectorAll('#hsDots .hs-dot');
+  slides.forEach((s,i)=>{
+    s.classList.toggle('hs-active', i===idx);
+  });
+  dots.forEach((d,i)=>{
+    d.classList.toggle('active', i===idx);
+  });
+  hsCurrentSlide = idx;
+}
+
+// Admin: render 6 slide upload sections
+function renderHeroSlidesAdmin(){
+  const wrap = document.getElementById('heroSlidesAdminWrap');
+  if(!wrap) return;
+  const slides = siteSettings.heroSlides || Array(6).fill(null).map(()=>({product:'',bg:''}));
+  // ensure 6 slots
+  while(slides.length < 6) slides.push({product:'',bg:''});
+  siteSettings.heroSlides = slides;
+
+  wrap.innerHTML = slides.map((s,i)=>`
+    <div style="border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:14px;background:var(--bg2)">
+      <p style="font-size:0.8rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--black);margin-bottom:12px">
+        📸 Slide ${i+1}
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <!-- Product Image -->
+        <div>
+          <label style="font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px">👟 Product Image</label>
+          <div style="position:relative;border:2px dashed var(--border);border-radius:6px;overflow:hidden;background:white;aspect-ratio:1;display:flex;align-items:center;justify-content:center;cursor:pointer" onclick="document.getElementById('hs-prod-${i}').click()">
+            ${s.product ? `<img src="${s.product}" style="width:100%;height:100%;object-fit:cover;position:absolute;inset:0"/>` : '<span style="font-size:2rem;opacity:0.3">👟</span>'}
+            <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.5);color:white;font-size:0.65rem;text-align:center;padding:4px;letter-spacing:0.08em">
+              ${s.product ? 'Change' : 'Upload'}
+            </div>
+          </div>
+          <input type="file" accept="image/*" id="hs-prod-${i}" style="display:none" onchange="uploadHeroSlideImg(event,${i},'product')"/>
+          ${s.product ? `<button onclick="removeHeroSlideImg(${i},'product')" style="margin-top:6px;background:#e53935;color:white;border:none;padding:4px 10px;font-size:0.7rem;cursor:pointer;border-radius:3px;width:100%">Remove</button>` : ''}
+        </div>
+        <!-- Background Image -->
+        <div>
+          <label style="font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px">🖼 Background Image</label>
+          <div style="position:relative;border:2px dashed var(--border);border-radius:6px;overflow:hidden;background:white;aspect-ratio:1;display:flex;align-items:center;justify-content:center;cursor:pointer" onclick="document.getElementById('hs-bg-${i}').click()">
+            ${s.bg ? `<img src="${s.bg}" style="width:100%;height:100%;object-fit:cover;position:absolute;inset:0"/>` : '<span style="font-size:2rem;opacity:0.3">🖼</span>'}
+            <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.5);color:white;font-size:0.65rem;text-align:center;padding:4px;letter-spacing:0.08em">
+              ${s.bg ? 'Change' : 'Upload'}
+            </div>
+          </div>
+          <input type="file" accept="image/*" id="hs-bg-${i}" style="display:none" onchange="uploadHeroSlideImg(event,${i},'bg')"/>
+          ${s.bg ? `<button onclick="removeHeroSlideImg(${i},'bg')" style="margin-top:6px;background:#e53935;color:white;border:none;padding:4px 10px;font-size:0.7rem;cursor:pointer;border-radius:3px;width:100%">Remove</button>` : ''}
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function uploadHeroSlideImg(e, idx, type){
+  const file = e.target.files[0];
+  if(!file) return;
+  const statusEl = document.getElementById('heroSlidesStatus');
+  if(statusEl) statusEl.textContent = `Uploading slide ${idx+1} ${type} image...`;
+  try {
+    const url = await uploadToCloudinary(file);
+    if(!siteSettings.heroSlides) siteSettings.heroSlides = Array(6).fill(null).map(()=>({product:'',bg:''}));
+    while(siteSettings.heroSlides.length < 6) siteSettings.heroSlides.push({product:'',bg:''});
+    if(!siteSettings.heroSlides[idx]) siteSettings.heroSlides[idx] = {product:'',bg:''};
+    siteSettings.heroSlides[idx][type] = url;
+    if(statusEl) statusEl.textContent = `✓ Slide ${idx+1} ${type} uploaded!`;
+    renderHeroSlidesAdmin();
+  } catch(err){
+    if(statusEl) statusEl.textContent = 'Upload failed. Try again.';
+    console.error(err);
+  }
+}
+
+function removeHeroSlideImg(idx, type){
+  if(!siteSettings.heroSlides || !siteSettings.heroSlides[idx]) return;
+  siteSettings.heroSlides[idx][type] = '';
+  renderHeroSlidesAdmin();
+}
+
+async function saveHeroSlides(){
+  const statusEl = document.getElementById('heroSlidesStatus');
+  if(statusEl) statusEl.textContent = 'Saving...';
+  try {
+        // clean slides — replace undefined/null fields with empty strings
+    const cleanSlides = (siteSettings.heroSlides || []).map(s => ({
+      product: (s && s.product) ? s.product : '',
+      bg:      (s && s.bg)      ? s.bg      : ''
+    }));
+    siteSettings.heroSlides = cleanSlides;
+    await db.collection('settings').doc('site').set({heroSlides: cleanSlides}, {merge:true});
+    initHeroSlideshow();
+    if(statusEl) statusEl.textContent = '✓ Slides saved!';
+    showToast('Hero slides saved ✓');
+  } catch(err){
+    if(statusEl) statusEl.textContent = 'Save failed: ' + err.message;
+    console.error('saveHeroSlides error:', err);
+  }
+}
+
+async function clearHeroSlides(){
+  if(!confirm('Clear all hero slides?')) return;
+  siteSettings.heroSlides = Array(6).fill(null).map(()=>({product:'',bg:''}));
+  try {
+        await db.collection('settings').doc('site').set({heroSlides: siteSettings.heroSlides}, {merge:true});
+    initHeroSlideshow();
+    renderHeroSlidesAdmin();
+    showToast('Hero slides cleared ✓');
+  } catch(err){
+    showToast('Clear failed: ' + err.message);
+    console.error(err);
+  }
+}
+
+// alias so initAdmin can call it safely before renderFsAdminPreview is defined
+function renderFashionAdminPreview(){ if(typeof renderFsAdminPreview==='function') renderFsAdminPreview(); }
+
+// ============================================================
+// FASHION SHOWCASE SYSTEM
+// ============================================================
+const FS_THEMES = [
+  // [gradient-c1, gradient-c2, gradient-c3, petal-tint]
+  ['#f5d0e4','#e8b4d0','#d4a0c8','rgba(180,60,140,0.22)'],   // pink
+  ['#f8f0b0','#edd860','#c8a828','rgba(180,140,20,0.22)'],    // yellow
+  ['#c0e8b0','#80c870','#409840','rgba(40,140,60,0.22)'],     // green
+  ['#b8d8f8','#7098e0','#3858c0','rgba(40,80,200,0.22)'],     // blue
+  ['#e0c0f0','#b878d8','#8840b0','rgba(120,40,180,0.22)'],    // purple
+];
+const FS_VERT_WORDS = ['YEE','WOW','HOT','YAY','FAB'];
+
+let fsCurrentTheme  = 0;
+let fsThemeInterval = null;
+let fsLiked         = false;
+let fsLikeTotal     = 2273;
+let fsCurrentLook   = 0;
+
+function initFashionShowcase(){
+  const fs    = siteSettings.fashionShowcase || {};
+  const looks = Array.isArray(fs.looks) ? fs.looks.filter(Boolean) : [];
+  const el    = document.getElementById('fashionShowcase');
+  if(!el) return;
+
+  if(!looks.length){ el.style.display = 'none'; clearInterval(fsThemeInterval); return; }
+  el.style.display = 'flex';
+
+  // Title & desc
+  const titleEl = document.getElementById('fsTitle');
+  const descEl  = document.getElementById('fsTagDesc');
+  if(titleEl) titleEl.innerHTML = (fs.title || 'Summer Collection').replace(/\n/g,'<br>');
+  if(descEl)  descEl.textContent = fs.desc || '';
+
+  // Build thumbs
+  const thumbsEl = document.getElementById('fsThumbs');
+  if(thumbsEl){
+    thumbsEl.innerHTML = looks.map((url,i)=>`
+      <div class="fs-thumb${i===0?' fs-active':''}" onclick="window.fsSelectLook(${i})">
+        <img src="${url}" alt="Look ${i+1}"/>
+      </div>`).join('');
+  }
+
+  // Build dots
+  const dotsEl = document.getElementById('fsDots');
+  if(dotsEl){
+    dotsEl.innerHTML = looks.map((_,i)=>
+      `<button class="fs-dot${i===0?' fs-dot-active':''}" onclick="window.fsSelectLook(${i})"></button>`
+    ).join('');
+  }
+
+  fsCurrentLook  = 0;
+  fsCurrentTheme = 0;
+  fsSetCenterLook(0);
+  fsApplyTheme(0);
+
+  // Auto-rotate colour every 4 seconds
+  clearInterval(fsThemeInterval);
+  fsThemeInterval = setInterval(()=>{
+    fsCurrentTheme = (fsCurrentTheme + 1) % FS_THEMES.length;
+    fsApplyTheme(fsCurrentTheme);
+  }, 4000);
+
+  // Swipe support
+  let swipeX = 0;
+  el.addEventListener('touchstart', e=>{ swipeX = e.touches[0].clientX; }, {passive:true});
+  el.addEventListener('touchend',   e=>{
+    const dx = e.changedTouches[0].clientX - swipeX;
+    if(Math.abs(dx) > 44){
+      const len = looks.length;
+      window.fsSelectLook((fsCurrentLook + (dx < 0 ? 1 : -1) + len) % len);
+    }
+  }, {passive:true});
+}
+
+function fsApplyTheme(idx){
+  const el = document.getElementById('fashionShowcase');
+  if(!el) return;
+  const [c1,c2,c3,pTint] = FS_THEMES[idx];
+  el.style.background = `linear-gradient(145deg,${c1} 0%,${c2} 45%,${c3} 100%)`;
+  // Tint petals
+  ['fsPetal1','fsPetal2','fsPetal3','fsPetal4','fsPetal5'].forEach(id=>{
+    const p = document.getElementById(id);
+    if(p) p.style.background = pTint;
+  });
+}
+
+function fsSetCenterLook(i){
+  const looks = (siteSettings.fashionShowcase||{}).looks || [];
+  if(!looks[i]) return;
+  fsCurrentLook = i;
+  const cEl = document.getElementById('fsCenterImg');
+  if(cEl) cEl.innerHTML = `<img src="${looks[i]}" alt="Look ${i+1}" style="width:100%;height:100%;object-fit:cover;display:block"/>`;
+  const vEl = document.getElementById('fsVertText');
+  if(vEl) vEl.textContent = FS_VERT_WORDS[i % FS_VERT_WORDS.length];
+}
+
+window.fsSelectLook = function(i){
+  fsSetCenterLook(i);
+  document.querySelectorAll('.fs-thumb').forEach((t,j)=>t.classList.toggle('fs-active', j===i));
+  document.querySelectorAll('.fs-dot').forEach((d,j)=>d.classList.toggle('fs-dot-active', j===i));
+};
+
+function fsNextTheme(){
+  fsCurrentTheme = (fsCurrentTheme + 1) % FS_THEMES.length;
+  fsApplyTheme(fsCurrentTheme);
+}
+
+function fsToggleLike(){
+  fsLiked     = !fsLiked;
+  fsLikeTotal += fsLiked ? 1 : -1;
+  const btn  = document.getElementById('fsLikeBtn');
+  const path = document.getElementById('fsHeartPath');
+  const cnt  = document.getElementById('fsLikeCount');
+  if(btn)  btn.classList.toggle('fs-liked', fsLiked);
+  if(path) path.setAttribute('fill', fsLiked ? 'rgba(230,60,110,0.9)' : 'none');
+  if(cnt)  cnt.textContent = fsLikeTotal.toLocaleString('en-IN');
+}
+
+// ---- ADMIN ----
+async function uploadFashionLooks(e){
+  const files = Array.from(e.target.files);
+  if(!files.length) return;
+  const statusEl = document.getElementById('fsAdminStatus');
+  if(statusEl) statusEl.textContent = `Uploading ${files.length} image(s)… ⏳`;
+  showToast(`Uploading ${files.length} look${files.length>1?'s':''}… ⏳`);
+
+  const newUrls = [];
+  for(const f of files){
+    try { newUrls.push(await uploadToCloudinary(f)); }
+    catch(_){ showToast('One upload failed ❌'); }
+  }
+
+  if(newUrls.length){
+    if(!siteSettings.fashionShowcase) siteSettings.fashionShowcase={title:'',desc:'',looks:[]};
+    if(!Array.isArray(siteSettings.fashionShowcase.looks)) siteSettings.fashionShowcase.looks=[];
+    siteSettings.fashionShowcase.looks = [...siteSettings.fashionShowcase.looks,...newUrls].slice(0,8);
+    try {
+            await db.collection('settings').doc('site').set(siteSettings);
+      showToast(`✅ ${newUrls.length} look${newUrls.length>1?'s':''} saved!`);
+      renderFsAdminPreview();
+      initFashionShowcase();
+    } catch(err){ showToast('Firebase error: '+err.message); }
+  }
+  const total = (siteSettings.fashionShowcase||{looks:[]}).looks.length;
+  if(statusEl) statusEl.textContent = `${total}/8 image${total!==1?'s':''} in showcase.`;
+  e.target.value = '';
+}
+
+async function saveFashionSettings(){
+  if(!siteSettings.fashionShowcase) siteSettings.fashionShowcase={title:'',desc:'',looks:[]};
+  siteSettings.fashionShowcase.title = (document.getElementById('fs-admin-title')||{value:''}).value.trim();
+  siteSettings.fashionShowcase.desc  = (document.getElementById('fs-admin-desc') ||{value:''}).value.trim();
+  try {
+        await db.collection('settings').doc('site').set(siteSettings);
+    initFashionShowcase();
+    showToast('Fashion settings saved ✓');
+  } catch(e){ showToast('Error: '+e.message); }
+}
+
+async function clearFashionLooks(){
+  if(!confirm('Remove all fashion showcase images?')) return;
+  if(!siteSettings.fashionShowcase) siteSettings.fashionShowcase={title:'',desc:'',looks:[]};
+  siteSettings.fashionShowcase.looks = [];
+  try {
+        await db.collection('settings').doc('site').set(siteSettings);
+    renderFsAdminPreview();
+    initFashionShowcase();
+    showToast('Fashion showcase cleared ✓');
+  } catch(e){ showToast('Error: '+e.message); }
+}
+
+function renderFsAdminPreview(){
+  const container = document.getElementById('fsAdminPreview');
+  const statusEl  = document.getElementById('fsAdminStatus');
+  if(!container) return;
+  const looks = (siteSettings.fashionShowcase||{}).looks || [];
+  if(!looks.length){
+    container.innerHTML = '<p style="font-size:0.78rem;color:var(--muted);font-style:italic">No looks uploaded yet.</p>';
+    if(statusEl) statusEl.textContent = '';
+    return;
+  }
+  container.innerHTML = looks.map((url,i)=>`
+    <div style="position:relative;width:80px;height:80px;border:1px solid var(--border);overflow:hidden;border-radius:8px;flex-shrink:0;background:var(--bg)">
+      <img src="${url}" style="width:100%;height:100%;object-fit:cover;display:block"/>
+      <button onclick="window.fsRemoveLook(${i})" style="position:absolute;top:2px;right:2px;background:rgba(0,0,0,0.72);color:white;border:none;width:20px;height:20px;font-size:0.6rem;cursor:pointer;border-radius:50%;display:flex;align-items:center;justify-content:center">✕</button>
+      <span style="position:absolute;bottom:2px;left:4px;font-size:0.55rem;color:white;background:rgba(0,0,0,0.55);padding:1px 4px;border-radius:3px">${i+1}</span>
+    </div>`).join('');
+  if(statusEl) statusEl.textContent = `${looks.length}/8 image${looks.length!==1?'s':''} in showcase.`;
+}
+
+window.fsRemoveLook = async function(i){
+  if(!(siteSettings.fashionShowcase||{}).looks) return;
+  siteSettings.fashionShowcase.looks.splice(i,1);
+  try {
+        await db.collection('settings').doc('site').set(siteSettings);
+    renderFsAdminPreview();
+    initFashionShowcase();
+    showToast('Look removed ✓');
+  } catch(e){ showToast('Error: '+e.message); }
+};
 
 // ============================================================
 // REVIEWS SYSTEM
@@ -2292,8 +2916,7 @@ async function renderDetailReviews(p){
   // Load from Firebase
   let fbRevs = [];
   try {
-    // compat: firebase functions available via db
-    const q = db.collection('reviews').where('productId', '==', currentReviewProductId);
+        const q = db.collection('reviews').where('productId', '==', currentReviewProductId);
     const snap = await q.get();
     fbRevs = snap.docs.map(d=>({...d.data(), _docId:d.id}));
   } catch(e){}
@@ -2455,7 +3078,7 @@ function renderHome(){
   const featuredProds = products.filter(p=>p.featured);
   document.getElementById('featuredGrid').innerHTML = (featuredProds.length ? featuredProds : products.slice(0,8)).map(renderProductCard).join('');
   // Categories — show ALL, using fixed list order
-  const allCats = ['Luxury Sneakers','Streetwear Shoes','Premium Shoes','Occasional Wear Shoes','Phone Cases','Wireless Earbuds','Charging Accessories','Smartwatch Accessories'];
+  const allCats = ['Premium Shoes','Everyday Core','Sports Shoes','Occasional Wear Shoes','Phone Cases','Wireless Earbuds','Charging Accessories','Smartwatch Accessories'];
   // Also include any from products not in allCats
   const fromProducts = [...new Set(products.map(p=>p.category))].filter(c=>c && !allCats.includes(c));
   const cats = [...allCats, ...fromProducts];
@@ -2565,7 +3188,7 @@ function getFilteredProducts(){
 // CATEGORIES
 // ============================================================
 function renderAllCategories(){
-  const allCats = ['Luxury Sneakers','Streetwear Shoes','Premium Shoes','Occasional Wear Shoes','Phone Cases','Wireless Earbuds','Charging Accessories','Smartwatch Accessories'];
+  const allCats = ['Premium Shoes','Everyday Core','Sports Shoes','Occasional Wear Shoes','Phone Cases','Wireless Earbuds','Charging Accessories','Smartwatch Accessories'];
   // Also include any extra categories from products
   const fromProducts = [...new Set(products.map(p=>p.category))].filter(c=>c && !allCats.includes(c));
   const cats = [...allCats, ...fromProducts];
@@ -2591,7 +3214,7 @@ function showCategoryPage(cat){
 
   // Map old names to new names so old Firebase products still show
   const aliases = {
-    'Premium Shoes': ['Premium Leather Shoes', 'Premium Shoes'],
+    'Sports Shoes': ['Premium Leather Shoes', 'Sports Shoes'],
     'Charging Accessories': ['Charging Accessories', 'Chargers & Cables'],
   };
   const validNames = aliases[cat] ? aliases[cat] : [cat];
@@ -2745,17 +3368,275 @@ async function addOrder(product, size){
 // ============================================================
 // ADMIN
 // ============================================================
+// ============================================================
+// ABOUT US + CONTACT EDITOR
+// ============================================================
+async function saveAboutSettings(){
+  const data = {
+    storyText: document.getElementById('set-about-story').value.trim(),
+    mission1: document.getElementById('set-about-mission1').value.trim(),
+    mission2: document.getElementById('set-about-mission2').value.trim(),
+    stat1Num: document.getElementById('set-stat1-num').value.trim(),
+    stat1Label: document.getElementById('set-stat1-label').value.trim(),
+    stat2Num: document.getElementById('set-stat2-num').value.trim(),
+    stat2Label: document.getElementById('set-stat2-label').value.trim(),
+    stat3Num: document.getElementById('set-stat3-num').value.trim(),
+    stat3Label: document.getElementById('set-stat3-label').value.trim(),
+    stat4Num: document.getElementById('set-stat4-num').value.trim(),
+    stat4Label: document.getElementById('set-stat4-label').value.trim(),
+    val1Title: document.getElementById('set-val1-title').value.trim(),
+    val1Desc: document.getElementById('set-val1-desc').value.trim(),
+    val2Title: document.getElementById('set-val2-title').value.trim(),
+    val2Desc: document.getElementById('set-val2-desc').value.trim(),
+    val3Title: document.getElementById('set-val3-title').value.trim(),
+    val3Desc: document.getElementById('set-val3-desc').value.trim(),
+  };
+  try {
+        await db.collection('settings').doc('about').set(data);
+    applyAboutSettings(data);
+    showToast('About Us saved ✓');
+  } catch(e){ showToast('Error: '+e.message); }
+}
+
+async function saveContactSettings(){
+  const data = {
+    email: document.getElementById('set-contact-email').value.trim(),
+    phone1: document.getElementById('set-contact-phone1').value.trim(),
+    phone2: document.getElementById('set-contact-phone2').value.trim(),
+    hours: document.getElementById('set-contact-hours').value.trim(),
+  };
+  try {
+        await db.collection('settings').doc('contact').set(data);
+    applyContactSettings(data);
+    showToast('Contact Info saved ✓');
+  } catch(e){ showToast('Error: '+e.message); }
+}
+
+function applyAboutSettings(d){
+  if(!d) return;
+  if(d.storyText) document.getElementById('about-story-text').textContent = d.storyText;
+  if(d.mission1) document.getElementById('about-mission-text1').textContent = d.mission1;
+  if(d.mission2) document.getElementById('about-mission-text2').textContent = d.mission2;
+  if(d.stat1Num) document.getElementById('about-stat1-num').textContent = d.stat1Num;
+  if(d.stat1Label) document.getElementById('about-stat1-label').textContent = d.stat1Label;
+  if(d.stat2Num) document.getElementById('about-stat2-num').textContent = d.stat2Num;
+  if(d.stat2Label) document.getElementById('about-stat2-label').textContent = d.stat2Label;
+  if(d.stat3Num) document.getElementById('about-stat3-num').textContent = d.stat3Num;
+  if(d.stat3Label) document.getElementById('about-stat3-label').textContent = d.stat3Label;
+  if(d.stat4Num) document.getElementById('about-stat4-num').textContent = d.stat4Num;
+  if(d.stat4Label) document.getElementById('about-stat4-label').textContent = d.stat4Label;
+  if(d.val1Title) document.getElementById('about-val1-title').textContent = d.val1Title;
+  if(d.val1Desc) document.getElementById('about-val1-desc').textContent = d.val1Desc;
+  if(d.val2Title) document.getElementById('about-val2-title').textContent = d.val2Title;
+  if(d.val2Desc) document.getElementById('about-val2-desc').textContent = d.val2Desc;
+  if(d.val3Title) document.getElementById('about-val3-title').textContent = d.val3Title;
+  if(d.val3Desc) document.getElementById('about-val3-desc').textContent = d.val3Desc;
+}
+
+function applyContactSettings(d){
+  if(!d) return;
+  if(d.email){
+    const el = document.getElementById('contact-email-val');
+    const link = document.getElementById('contact-email-link');
+    if(el) el.textContent = d.email;
+    if(link) link.href = 'mailto:'+d.email;
+  }
+  if(d.phone1){
+    const el = document.getElementById('contact-phone1-val');
+    const link = document.getElementById('contact-phone1-link');
+    if(el) el.textContent = d.phone1;
+    if(link) link.href = 'tel:'+d.phone1.replace(/\s/g,'');
+  }
+  if(d.phone2){
+    const el = document.getElementById('contact-phone2-val');
+    const link = document.getElementById('contact-phone2-link');
+    if(el) el.textContent = d.phone2;
+    if(link) link.href = 'tel:'+d.phone2.replace(/\s/g,'');
+  }
+  if(d.hours){
+    const el = document.getElementById('contact-hours-val');
+    if(el) el.textContent = d.hours;
+  }
+}
+
+function populateAboutAdminFields(d){
+  if(!d) return;
+  ['about-story','about-mission1','about-mission2',
+   'stat1-num','stat1-label','stat2-num','stat2-label',
+   'stat3-num','stat3-label','stat4-num','stat4-label',
+   'val1-title','val1-desc','val2-title','val2-desc','val3-title','val3-desc'
+  ].forEach(key=>{
+    const el = document.getElementById('set-'+key);
+    const dataKey = key.replace(/-([a-z])/g, (m,c)=>c.toUpperCase());
+    if(el && d[dataKey]) el.value = d[dataKey];
+  });
+}
+
+function populateContactAdminFields(d){
+  if(!d) return;
+  if(d.email) document.getElementById('set-contact-email').value = d.email;
+  if(d.phone1) document.getElementById('set-contact-phone1').value = d.phone1;
+  if(d.phone2) document.getElementById('set-contact-phone2').value = d.phone2;
+  if(d.hours) document.getElementById('set-contact-hours').value = d.hours;
+}
+
+async function loadAboutAndContactSettings(){
+  try {
+    const [aboutSnap, contactSnap] = await Promise.all([
+      db.collection('settings').doc('about').get(),
+      db.collection('settings').doc('contact').get()
+    ]);
+    if(aboutSnap.exists()){ applyAboutSettings(aboutSnap.data()); populateAboutAdminFields(aboutSnap.data()); }
+    if(contactSnap.exists()){ applyContactSettings(contactSnap.data()); populateContactAdminFields(contactSnap.data()); }
+  } catch(e){}
+}
+
+window.saveAboutSettings = saveAboutSettings;
+window.saveContactSettings = saveContactSettings;
+
+// ============================================================
+// CATEGORY MANAGEMENT
+// ============================================================
+// Custom categories stored in Firebase settings/categories
+let customCategories = [];
+
+const DEFAULT_CATEGORIES = ['Premium Shoes','Everyday Core','Sports Shoes','Occasional Wear Shoes','Phone Cases','Wireless Earbuds','Charging Accessories','Smartwatch Accessories'];
+
+async function loadAdminCategories(){
+  try {
+    const snap = await db.collection('settings').doc('categories').get();
+    if(snap.exists()) customCategories = snap.data().list || [];
+    else customCategories = [];
+  } catch(e){ customCategories = []; }
+  renderAdminCategories();
+}
+
+function getAllCategories(){
+  // Merge default + custom, also include any from existing products
+  const fromProducts = [...new Set(products.map(p=>p.category).filter(Boolean))];
+  const all = [...new Set([...DEFAULT_CATEGORIES, ...customCategories, ...fromProducts])];
+  return all;
+}
+
+function renderAdminCategories(){
+  const el = document.getElementById('adminCategoriesList');
+  if(!el) return;
+  const all = getAllCategories();
+  if(!all.length){ el.innerHTML='<p style="color:var(--muted);font-style:italic">No categories yet.</p>'; return; }
+  el.innerHTML = all.map(cat=>{
+    const count = products.filter(p=>p.category===cat).length;
+    const isDefault = DEFAULT_CATEGORIES.includes(cat);
+    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--bg);border:1px solid var(--border);margin-bottom:8px;border-radius:4px">
+      <div>
+        <strong style="font-size:0.9rem">${cat}</strong>
+        <span style="font-size:0.75rem;color:var(--muted);margin-left:8px">${count} product${count!==1?'s':''}</span>
+        ${isDefault?'<span style="font-size:0.65rem;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;margin-left:6px">Default</span>':'<span style="font-size:0.65rem;background:#e3f2fd;color:#1565c0;padding:2px 8px;border-radius:10px;margin-left:6px">Custom</span>'}
+      </div>
+      <button onclick="deleteCategory('${cat}')" style="background:#e53935;color:white;border:none;padding:5px 12px;cursor:pointer;font-size:0.72rem;font-family:'Outfit',sans-serif;border-radius:4px">🗑️ Delete</button>
+    </div>`;
+  }).join('');
+  // Also update dropdowns
+  updateCategoryDropdowns();
+}
+
+async function addCategory(){
+  const name = (document.getElementById('newCatName').value||'').trim();
+  if(!name){ showToast('Enter category name'); return; }
+  if(getAllCategories().includes(name)){ showToast('Category already exists!'); return; }
+  customCategories.push(name);
+  await saveCustomCategories();
+  document.getElementById('newCatName').value='';
+  renderAdminCategories();
+  showToast(`✅ "${name}" added!`);
+}
+
+async function deleteCategory(cat){
+  const count = products.filter(p=>p.category===cat).length;
+  if(count>0){
+    if(!confirm(`"${cat}" has ${count} product(s). Delete anyway? Products will lose their category.`)) return;
+  } else {
+    if(!confirm(`Delete category "${cat}"?`)) return;
+  }
+  customCategories = customCategories.filter(c=>c!==cat);
+  await saveCustomCategories();
+  renderAdminCategories();
+  showToast(`✅ "${cat}" deleted!`);
+}
+
+async function saveCustomCategories(){
+  try {
+        await db.collection('settings').doc('categories').set({list: customCategories});
+  } catch(e){ showToast('Error: '+e.message); }
+}
+
+function updateCategoryDropdowns(){
+  // Update add product dropdown
+  const sel = document.getElementById('ap-cat');
+  if(!sel) return;
+  const all = getAllCategories();
+  const current = sel.value;
+  sel.innerHTML = all.map(c=>`<option value="${c}"${c===current?' selected':''}>${c}</option>`).join('');
+}
+
+window.addCategory = addCategory;
+window.deleteCategory = deleteCategory;
+
+// Load custom categories on init
+async function loadCustomCategoriesOnInit(){
+  try {
+    const snap = await db.collection('settings').doc('categories').get();
+    if(snap.exists()) customCategories = snap.data().list || [];
+    updateCategoryDropdowns();
+  } catch(e){}
+}
+
+// ============================================================
+// CATEGORY MIGRATION — Run once to update Firebase products
+// ============================================================
+async function migrateCategoryNames(){
+  const map = {
+    'Luxury Sneakers': 'Premium Shoes',
+    'Streetwear Shoes': 'Everyday Core',
+    'Premium Shoes': 'Sports Shoes'
+  };
+  let count = 0;
+  try {
+    for(const p of products){
+      if(map[p.category]){
+        await db.collection('products').doc(p._docId).update({category: map[p.category]});
+        count++;
+      }
+    }
+    showToast(`✅ Updated ${count} products!`);
+  } catch(e){
+    showToast('Error: ' + e.message);
+  }
+}
+window.migrateCategoryNames = migrateCategoryNames;
+
 function initAdmin(){
   const loggedIn = sessionStorage.getItem('sm_admin');
+  // Extra security: also check Firebase auth email matches admin
+  if(loggedIn && currentUser && currentUser.email !== ADMIN_EMAIL){
+    sessionStorage.removeItem('sm_admin');
+    showToast('Access denied. Admin only!');
+    showPage('home');
+    return;
+  }
   document.getElementById('adminLogin').style.display = loggedIn ? 'none' : 'flex';
   document.getElementById('adminPanel').style.display = loggedIn ? 'block' : 'none';
-  if(loggedIn){ renderDashboard(); renderInventory(); renderOrders(); }
+  if(loggedIn){ renderDashboard(); renderInventory(); renderOrders(); renderHeroSlidesAdmin(); renderFashionAdminPreview(); }
 }
 
 function adminLogin(){
   const u = document.getElementById('adminUser').value;
   const p = document.getElementById('adminPass').value;
   if(u==='shoemob' && p==='#shoemob2026'){
+    // If Firebase user is logged in, verify it's the admin email
+    if(currentUser && currentUser.email !== ADMIN_EMAIL){
+      document.getElementById('adminErr').textContent='Access denied. Not an admin account.';
+      return;
+    }
     sessionStorage.setItem('sm_admin','1');
     document.getElementById('adminLogin').style.display='none';
     document.getElementById('adminPanel').style.display='block';
@@ -2785,14 +3666,25 @@ function adminSection(s){
   });
   if(s==='reviews') loadAdminReviews();
   if(s==='bis') loadBisAdmin();
+  if(s==='categories-mgmt') loadAdminCategories();
   if(s==='settings'){
     document.getElementById('set-instagram').value = siteSettings.instagram||'';
     document.getElementById('set-banner').value = siteSettings.banner||'';
     loadAdminCoupons();
+    populateAboutAdminFields(window._aboutData||{});
+    populateContactAdminFields(window._contactData||{});
     if(siteSettings.welcomePopupImage){
       const prev = document.getElementById('welcomeImgPreview');
       if(prev){ prev.src = siteSettings.welcomePopupImage; prev.style.display='block'; }
     }
+    // Populate fashion fields
+    const fs = siteSettings.fashionShowcase || {};
+    const ftEl = document.getElementById('fs-admin-title');
+    const fdEl = document.getElementById('fs-admin-desc');
+    if(ftEl) ftEl.value = fs.title || '';
+    if(fdEl) fdEl.value = fs.desc  || '';
+    renderFsAdminPreview();
+    renderHeroSlidesAdmin();
   }
 }
 
@@ -2800,8 +3692,7 @@ async function loadBisAdmin(){
   const el = document.getElementById('bisListAdmin');
   if(!el) return;
   try {
-    // compat: firebase functions available via db
-    const snap = await db.collection('backInStock').get();
+        const snap = await db.collection('backInStock').get();
     if(snap.empty){ el.innerHTML='<p style="color:var(--muted);padding:16px">No notifications requested yet.</p>'; return; }
     const rows = snap.docs.map(d=>{
       const r = d.data();
@@ -2829,8 +3720,7 @@ async function loadAdminReviews(){
   const container = document.getElementById('adminReviewsList');
   container.innerHTML = '<p style="color:var(--muted)">Loading reviews...</p>';
   try {
-    // compat: firebase functions available via db
-    const snap = await db.collection('reviews').orderBy('createdAt','desc').get();
+        const snap = await db.collection('reviews').get();
     const revs = snap.docs.map(d=>({...d.data(), _docId:d.id}));
     if(!revs.length){
       container.innerHTML = '<p style="color:var(--muted);font-style:italic;padding:20px 0">No customer reviews yet.</p>';
@@ -2869,8 +3759,7 @@ async function loadAdminReviews(){
 async function deleteReview(docId){
   if(!confirm('Delete this review?')) return;
   try {
-    // compat: firebase functions available via db
-    await db.collection('reviews').doc(docId).delete();
+        await db.collection('reviews').doc(docId).delete();
     showToast('Review deleted ✓');
     loadAdminReviews();
   } catch(e){
@@ -3024,8 +3913,7 @@ async function trackOrder(){
   result.innerHTML = '<p style="text-align:center;color:var(--muted);padding:20px">Searching... 🔍</p>';
 
   try {
-    // compat: firebase functions available via db
-    const q = db.collection('orders').where('orderId', '==', input);
+        const q = db.collection('orders').where('orderId', '==', input);
     const snap = await q.get();
 
     if(snap.empty){
@@ -3101,8 +3989,8 @@ async function trackOrder(){
 // ============================================================
 // CLOUDINARY IMAGE UPLOAD — Crystal clear, no blur, no limit!
 // ============================================================
-const CLOUDINARY_CLOUD = 'durvh9v1y';
-const CLOUDINARY_PRESET = 'shoemob_products'; // unsigned preset we create
+const CLOUDINARY_CLOUD = 'dzlpukuna';
+const CLOUDINARY_PRESET = 'shoemob'; // unsigned preset we create
 
 async function uploadToCloudinary(file){
   const formData = new FormData();
@@ -3218,13 +4106,6 @@ async function saveProduct(){
   // Use existing images if none newly uploaded
   const images = uploadedImages.length ? [...uploadedImages] : [CATEGORIES_META[cat]?.icon||'📦'];
 
-  // Only block if there are raw base64 images not yet uploaded to Cloudinary
-  const pendingUploads = images.filter(i => i && i.startsWith('data:') && i.length > 1000);
-  if(pendingUploads.length > 0){
-    showToast('⏳ Please wait — images still uploading!');
-    return;
-  }
-
   const editDocId = document.getElementById('ap-edit-id').value;
 
   document.getElementById('saveProductBtn').textContent = 'Saving...';
@@ -3275,7 +4156,7 @@ function editProduct(docId){
 function cancelEdit(){
   document.getElementById('addProductTitle').textContent='Add New Product';
   document.getElementById('ap-name').value='';
-  document.getElementById('ap-cat').value='Luxury Sneakers';
+  document.getElementById('ap-cat').value='Premium Shoes';
   document.getElementById('ap-price').value='';
   document.getElementById('ap-original-price').value='';
   document.getElementById('ap-stock').value='instock';
@@ -3371,8 +4252,7 @@ async function submitBackInStock(){
   const phone = document.getElementById('bis-phone').value.trim();
   if(!phone){ showToast('Please enter your WhatsApp number!'); return; }
   try {
-    // compat: firebase functions available via db
-    await db.collection('backInStock').add({ name, phone, product: bisProductName, createdAt: Date.now() });
+        await db.collection('backInStock').add({ name, phone, product: bisProductName, createdAt: Date.now() });
     document.getElementById('backInStockOverlay').style.display='none';
     showToast('✅ We will notify you on WhatsApp!');
   } catch(e){ showToast('Error: '+e.message); }
@@ -3605,8 +4485,7 @@ window.onload = ()=>{
   showLoading(true);
   updateWishBadge();
   initReveal();
-  // Safety fallback — force hide loading after 6 seconds no matter what
-  setTimeout(() => showLoading(false), 6000);
+  setTimeout(()=>showLoading(false), 8000);
 };
 
 // Register all real functions and flush any queued calls
@@ -3629,18 +4508,22 @@ const _fns = {
   applyCoupon, closeWelcomePopup, addCoupon, deleteCoupon, uploadWelcomeImage,
   initCursorSticker, initBSCarousel, initVideoIntro, skipVideoIntro,
   openSearchPage, searchCatFilter, runSearchPage, bsScroll, cancelOrder, clearSearch,
+  uploadFashionLooks, saveFashionSettings, clearFashionLooks, initFashionShowcase, fsToggleLike, fsNextTheme,
+  initHeroSlideshow, saveHeroSlides, clearHeroSlides, uploadHeroSlideImg, renderHeroSlidesAdmin,
 };
 // Register all _real_ functions so clicks work
 Object.keys(_fns).forEach(fn=>{ window['_real_'+fn] = _fns[fn]; });
 window._moduleReady = true;
 window._products = products;
 window._real_renderProductCard = renderProductCard;
+// Expose functions called inline (not via delegate pattern)
+window.hsGoTo = hsGoTo;
+window.removeHeroSlideImg = removeHeroSlideImg;
 // Keep products in sync
 setInterval(()=>{ window._products = products; }, 1000);
 window._q.forEach(({fn,args})=>{ if(window['_real_'+fn]) window['_real_'+fn](...args); });
-// NOW safe to init Firebase and render - all functions are registered
-initFirebase();
-renderHome();
+// Init after all functions registered
+if(typeof initFirebase === 'function') { initFirebase(); renderHome(); }
 // SEARCH PAGE
 let searchActiveCat = 'all';
 function openSearchPage(){
@@ -3699,7 +4582,161 @@ function bsScroll(dir){
   const wrap = document.getElementById('bsCarouselWrap');
   if(wrap) wrap.scrollBy({left: dir*320, behavior:'smooth'});
 }
+// ============================================================
+// AUTH FUNCTIONS
+// ============================================================
+let pendingBuyAfterLogin = null;
+let confirmationResult = null;
+
+function updateAuthUI(){
+  const userBtn = document.getElementById('authUserBtn');
+  if(userBtn){
+    if(currentUser){
+      userBtn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+      userBtn.title = currentUser.displayName || currentUser.email || 'Logged in';
+      userBtn.onclick = ()=>{ if(confirm('Sign out?')) signOut(auth); };
+    } else {
+      userBtn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+      userBtn.title = 'Sign In';
+      userBtn.onclick = ()=>openLoginPopup(null);
+    }
+  }
+}
+
+function openLoginPopup(callback){
+  pendingBuyAfterLogin = callback;
+  document.getElementById('loginOverlay').style.display='flex';
+  document.getElementById('authMsg').textContent='';
+  document.getElementById('otpSection').style.display='none';
+}
+
+function closeLoginPopup(){
+  document.getElementById('loginOverlay').style.display='none';
+  pendingBuyAfterLogin = null;
+}
+
+function onLoginSuccess(user){
+  closeLoginPopup();
+  showToast(`Welcome ${user.displayName||user.email||''}! 🎉`);
+  if(pendingBuyAfterLogin) pendingBuyAfterLogin();
+}
+
+async function loginWithGoogle(){
+  try {
+    const provider = new GoogleAuthProvider();
+    const result = await signInWithPopup(auth, provider);
+    onLoginSuccess(result.user);
+  } catch(e){
+    if(e.code==='auth/unauthorized-domain'){
+      document.getElementById('authMsg').textContent = '⚠️ Domain not authorized. Go to Firebase Console → Authentication → Settings → Authorized Domains → Add shoemob.in';
+    } else if(e.code==='auth/popup-blocked'){
+      document.getElementById('authMsg').textContent = '⚠️ Popup blocked! Allow popups for this site and try again.';
+    } else if(e.code==='auth/popup-closed-by-user'){
+      document.getElementById('authMsg').textContent = 'Login cancelled.';
+    } else {
+      document.getElementById('authMsg').textContent = e.message;
+    }
+  }
+}
+
+async function loginWithEmail(){
+  const email = document.getElementById('authEmail').value.trim();
+  const pass = document.getElementById('authPassword').value;
+  if(!email||!pass){ document.getElementById('authMsg').textContent='Enter email and password'; return; }
+  try {
+    const result = await signInWithEmailAndPassword(auth, email, pass);
+    onLoginSuccess(result.user);
+  } catch(e){
+    document.getElementById('authMsg').textContent = e.code==='auth/user-not-found'?'No account found. Create one below.':e.message;
+  }
+}
+
+async function signupWithEmail(){
+  const email = document.getElementById('authEmail').value.trim();
+  const pass = document.getElementById('authPassword').value;
+  if(!email||!pass){ document.getElementById('authMsg').textContent='Enter email and password'; return; }
+  if(pass.length<6){ document.getElementById('authMsg').textContent='Password must be at least 6 characters'; return; }
+  try {
+    const result = await createUserWithEmailAndPassword(auth, email, pass);
+    onLoginSuccess(result.user);
+  } catch(e){
+    document.getElementById('authMsg').textContent = e.message;
+  }
+}
+
+async function sendOTP(){
+  const phone = document.getElementById('authPhone').value.trim();
+  if(!phone){ document.getElementById('authMsg').textContent='Enter phone number with country code'; return; }
+  try {
+    if(!window.recaptchaVerifier){
+      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {size:'invisible'});
+    }
+    confirmationResult = await signInWithPhoneNumber(auth, phone, window.recaptchaVerifier);
+    document.getElementById('otpSection').style.display='block';
+    document.getElementById('authMsg').style.color='green';
+    document.getElementById('authMsg').textContent='OTP sent! Check your messages.';
+  } catch(e){
+    document.getElementById('authMsg').style.color='#e53935';
+    document.getElementById('authMsg').textContent = e.message;
+  }
+}
+
+async function verifyOTP(){
+  const otp = document.getElementById('authOTP').value.trim();
+  if(!otp){ document.getElementById('authMsg').textContent='Enter OTP'; return; }
+  try {
+    const result = await confirmationResult.confirm(otp);
+    onLoginSuccess(result.user);
+  } catch(e){
+    document.getElementById('authMsg').textContent='Invalid OTP. Try again.';
+  }
+}
+
+// Require login before buying
+function requireLogin(callback){
+  if(currentUser){
+    callback();
+  } else {
+    openLoginPopup(callback);
+  }
+}
+
+// Admin check
+function isAdmin(){
+  return currentUser && currentUser.email === ADMIN_EMAIL;
+}
+
+window.openLoginPopup = openLoginPopup;
+window.closeLoginPopup = closeLoginPopup;
+window.loginWithGoogle = loginWithGoogle;
+window.loginWithEmail = loginWithEmail;
+window.signupWithEmail = signupWithEmail;
+window.sendOTP = sendOTP;
+window.verifyOTP = verifyOTP;
+
 console.log("JS RUNNING");
 </script>
-</body>
-</html>
+
+<!-- ======== LOGIN POPUP ======== -->
+<div id="loginOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:10010;align-items:center;justify-content:center">
+  <div style="background:white;max-width:400px;width:92%;padding:36px 28px;position:relative;border-radius:4px;animation:popIn 0.3s ease">
+    <button onclick="closeLoginPopup()" style="position:absolute;top:14px;right:16px;background:none;border:none;font-size:1.4rem;cursor:pointer;color:#666">✕</button>
+    <h2 style="font-family:'Bebas Neue',sans-serif;font-size:2rem;letter-spacing:0.08em;margin-bottom:4px">SIGN IN</h2>
+    <p style="font-size:0.8rem;color:#888;margin-bottom:24px">Login to continue your purchase</p>
+    <button onclick="loginWithGoogle()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;border:1px solid #ddd;background:white;cursor:pointer;font-family:'Outfit',sans-serif;font-size:0.85rem;font-weight:500;margin-bottom:16px;border-radius:4px" onmouseover="this.style.background='#f5f5f5'" onmouseout="this.style.background='white'">
+      <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+      Continue with Google
+    </button>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px"><div style="flex:1;height:1px;background:#eee"></div><span style="font-size:0.75rem;color:#aaa">OR EMAIL</span><div style="flex:1;height:1px;background:#eee"></div></div>
+    <input id="authEmail" type="email" placeholder="Email address" style="width:100%;padding:11px 14px;border:1px solid #ddd;font-family:'Outfit',sans-serif;font-size:0.85rem;margin-bottom:10px;outline:none;border-radius:4px;box-sizing:border-box"/>
+    <input id="authPassword" type="password" placeholder="Password" style="width:100%;padding:11px 14px;border:1px solid #ddd;font-family:'Outfit',sans-serif;font-size:0.85rem;margin-bottom:12px;outline:none;border-radius:4px;box-sizing:border-box"/>
+    <button onclick="loginWithEmail()" style="width:100%;padding:13px;background:#0d0d0d;color:white;border:none;font-family:'Outfit',sans-serif;font-weight:600;font-size:0.85rem;cursor:pointer;border-radius:4px;margin-bottom:8px">Sign In</button>
+    <button onclick="signupWithEmail()" style="width:100%;padding:13px;background:white;color:#0d0d0d;border:1px solid #0d0d0d;font-family:'Outfit',sans-serif;font-weight:600;font-size:0.85rem;cursor:pointer;border-radius:4px;margin-bottom:16px">Create Account</button>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div style="flex:1;height:1px;background:#eee"></div><span style="font-size:0.75rem;color:#aaa">OR PHONE</span><div style="flex:1;height:1px;background:#eee"></div></div>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <input id="authPhone" type="tel" placeholder="+91 9876543210" style="flex:1;padding:11px 14px;border:1px solid #ddd;font-family:'Outfit',sans-serif;font-size:0.85rem;outline:none;border-radius:4px;box-sizing:border-box"/>
+      <button onclick="sendOTP()" style="padding:11px 16px;background:#0d0d0d;color:white;border:none;font-family:'Outfit',sans-serif;font-size:0.8rem;font-weight:600;cursor:pointer;border-radius:4px;white-space:nowrap">Send OTP</button>
+    </div>
+    <div id="otpSection" style="display:none">
+      <input id="authOTP" type="text" placeholder="Enter OTP" style="width:100%;padding:11px 14px;border:1px solid #ddd;font-family:'Outfit',sans-serif;font-size:0.85rem;margin-bottom:10px;outline:none;border-radius:4px;box-sizing:border-box"/>
+      <button onclick="verifyOTP()" style="width:100%;padding:13px;background:#25D366;color:white;border:none;font-family:'Outfit',sans-serif;font-weight:600;font-size:0.85rem;cursor:pointer;bor
