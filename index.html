@@ -786,6 +786,43 @@ footer{background:var(--black);padding:80px 60px 40px}
   #relatedGrid{grid-template-columns:repeat(2,1fr)!important;gap:6px;padding:0;width:100%;max-width:100%}
   .cart-drawer{width:100%}
 }
+
+/* AI STYLE ADVISOR */
+#page-ai{padding-top:64px;min-height:100vh;background:var(--bg);padding-bottom:80px}
+.ai-hero{background:var(--black);padding:60px 24px;text-align:center}
+.ai-hero-title{font-family:'Bebas Neue',sans-serif;font-size:clamp(2.5rem,8vw,5rem);letter-spacing:0.08em;color:white;line-height:1}
+.ai-hero-title span{color:var(--gold)}
+.ai-hero-sub{color:rgba(255,255,255,0.5);font-size:0.9rem;margin-top:12px}
+.ai-upload-area{max-width:500px;margin:40px auto;padding:0 20px}
+.ai-dropzone{border:2px dashed rgba(13,13,13,0.2);background:white;padding:40px 20px;text-align:center;cursor:pointer;transition:all 0.3s;border-radius:4px}
+.ai-dropzone:hover{border-color:var(--black);background:var(--bg2)}
+.ai-dropzone-icon{font-size:3rem;margin-bottom:12px}
+.ai-dropzone-text{font-size:0.9rem;font-weight:500;color:var(--black);margin-bottom:4px}
+.ai-dropzone-sub{font-size:0.75rem;color:var(--muted)}
+.ai-preview{width:100%;max-height:300px;object-fit:contain;border-radius:4px;margin-top:16px;display:none}
+.ai-analyze-btn{width:100%;background:var(--black);color:white;padding:16px;font-family:'Outfit',sans-serif;font-size:0.85rem;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;border:none;margin-top:16px;transition:background 0.3s;display:none}
+.ai-analyze-btn:hover{background:#333}
+.ai-loading{display:none;text-align:center;padding:32px;font-size:0.85rem;color:var(--muted)}
+.ai-loading-spinner{font-size:2.5rem;animation:spin 1s linear infinite;display:block;margin-bottom:12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ai-results{max-width:500px;margin:0 auto;padding:0 20px 40px}
+.ai-analysis-box{background:white;border:1px solid var(--border);padding:20px;margin-bottom:24px;border-radius:4px}
+.ai-analysis-label{font-size:0.65rem;letter-spacing:0.25em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.ai-analysis-text{font-size:0.9rem;line-height:1.7;color:var(--black)}
+.ai-suggestions-title{font-family:'Playfair Display',serif;font-size:1.4rem;margin-bottom:16px;color:var(--black)}
+.ai-suggestion-card{background:white;border:1px solid var(--border);padding:16px;margin-bottom:12px;display:flex;gap:16px;align-items:center;cursor:pointer;transition:box-shadow 0.2s;border-radius:4px}
+.ai-suggestion-card:hover{box-shadow:var(--shadow-lg)}
+.ai-suggestion-img{width:80px;height:80px;object-fit:cover;flex-shrink:0;background:var(--bg2);display:flex;align-items:center;justify-content:center;font-size:2rem;border-radius:4px;overflow:hidden}
+.ai-suggestion-img img{width:100%;height:100%;object-fit:cover}
+.ai-suggestion-info{flex:1}
+.ai-suggestion-name{font-weight:500;font-size:0.9rem;margin-bottom:4px}
+.ai-suggestion-cat{font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px}
+.ai-suggestion-price{font-size:0.95rem;font-weight:600;color:var(--black)}
+.ai-suggestion-reason{font-size:0.75rem;color:var(--gold);margin-top:4px;font-style:italic}
+.ai-match-badge{background:var(--gold);color:white;font-size:0.6rem;font-weight:700;padding:2px 8px;letter-spacing:0.1em;text-transform:uppercase;border-radius:20px;margin-left:8px}
+.ai-try-again{display:block;text-align:center;margin:16px auto;background:none;border:1px solid var(--black);padding:12px 32px;font-family:'Outfit',sans-serif;font-size:0.8rem;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s}
+.ai-try-again:hover{background:var(--black);color:white}
+
 </style>
 <script>
 // Auth helpers for compat SDK
@@ -824,6 +861,7 @@ class RecaptchaVerifier {
     <li><a onclick="showPage('contact')" id="nl-contact">Contact</a></li>
     <li><a onclick="showPage('track')" id="nl-track">Track Order</a></li>
     <li><a onclick="showPage('admin')" id="nl-admin">Admin</a></li>
+    <li><a onclick="showPage('ai')" id="nl-ai">✨ Style AI</a></li>
   </ul>
   <div class="nav-right">
     <button class="nav-icon-btn" id="authUserBtn" onclick="openLoginPopup(null)" title="Sign In">
@@ -873,6 +911,7 @@ class RecaptchaVerifier {
     <button class="bottom-nav-btn" onclick="showPage('shop')"><span class="icon">🛒</span>Shop</button>
     <button class="bottom-nav-btn" onclick="showPage('categories')"><span class="icon">📦</span>Categories</button>
     <button class="bottom-nav-btn" onclick="showPage('wishlist')"><span class="icon">🤍</span>Wishlist</button>
+    <button class="bottom-nav-btn" onclick="showPage('ai')"><span class="icon">✨</span>Style AI</button>
     <button class="bottom-nav-btn" onclick="toggleCart()"><span class="icon">🛍️</span>Cart</button>
   </div>
 </div>
@@ -4421,6 +4460,43 @@ function generateInvoice(o){
     <strong>shoemob.in</strong>
   </div>
 </div>
+
+<!-- ======== AI STYLE ADVISOR PAGE ======== -->
+<div class="page" id="page-ai">
+  <div class="ai-hero">
+    <p style="font-size:0.65rem;letter-spacing:0.3em;text-transform:uppercase;color:var(--gold);margin-bottom:12px">Powered by AI</p>
+    <h1 class="ai-hero-title">Style <span>Advisor</span></h1>
+    <p class="ai-hero-sub">Apna outfit photo daalo — AI tumhare liye perfect shoes suggest karega 👟</p>
+  </div>
+
+  <div class="ai-upload-area">
+    <input type="file" accept="image/*" id="aiImageInput" style="display:none" onchange="aiHandleImage(event)"/>
+    <div class="ai-dropzone" onclick="document.getElementById('aiImageInput').click()" id="aiDropzone">
+      <div class="ai-dropzone-icon">📸</div>
+      <p class="ai-dropzone-text">Apna outfit photo upload karo</p>
+      <p class="ai-dropzone-sub">Tap karke photo select karo</p>
+    </div>
+    <img class="ai-preview" id="aiPreview" src="" alt="Outfit preview"/>
+    <button class="ai-analyze-btn" id="aiAnalyzeBtn" onclick="aiAnalyze()">✨ Perfect Shoes Dhundho</button>
+  </div>
+
+  <div class="ai-loading" id="aiLoading">
+    <span class="ai-loading-spinner">🤖</span>
+    <p style="font-weight:600;margin-bottom:4px">AI tumhara outfit analyze kar raha hai...</p>
+    <p style="font-size:0.78rem">Best shoes dhundh raha hoon tumhare liye!</p>
+  </div>
+
+  <div class="ai-results" id="aiResults" style="display:none">
+    <div class="ai-analysis-box">
+      <p class="ai-analysis-label">AI Analysis</p>
+      <p class="ai-analysis-text" id="aiAnalysisText"></p>
+    </div>
+    <h2 class="ai-suggestions-title">Tumhare liye Best Shoes 👟</h2>
+    <div id="aiSuggestionsList"></div>
+    <button class="ai-try-again" onclick="aiReset()">↺ Dobaara Try Karo</button>
+  </div>
+</div>
+
 </body>
 </html>`;
 
@@ -4507,7 +4583,7 @@ const _fns = {
   openBuyerInfo, openBuyerInfoCart, closeBuyerInfo, submitBuyerInfo,
   applyCoupon, closeWelcomePopup, addCoupon, deleteCoupon, uploadWelcomeImage,
   initCursorSticker, initBSCarousel, initVideoIntro, skipVideoIntro,
-  openSearchPage, searchCatFilter, runSearchPage, bsScroll, cancelOrder, clearSearch,
+  openSearchPage, searchCatFilter, runSearchPage, bsScroll, cancelOrder, clearSearch, aiAnalyze, aiReset,
   uploadFashionLooks, saveFashionSettings, clearFashionLooks, initFashionShowcase, fsToggleLike, fsNextTheme,
   initHeroSlideshow, saveHeroSlides, clearHeroSlides, uploadHeroSlideImg, renderHeroSlidesAdmin,
 };
@@ -4715,6 +4791,150 @@ window.sendOTP = sendOTP;
 window.verifyOTP = verifyOTP;
 
 console.log("JS RUNNING");
+
+
+// ============================================================
+// AI STYLE ADVISOR
+// ============================================================
+let aiImageBase64 = null;
+
+function aiHandleImage(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    aiImageBase64 = ev.target.result;
+    const preview = document.getElementById('aiPreview');
+    preview.src = aiImageBase64;
+    preview.style.display = 'block';
+    document.getElementById('aiAnalyzeBtn').style.display = 'block';
+    document.getElementById('aiResults').style.display = 'none';
+    document.getElementById('aiLoading').style.display = 'none';
+    // Update dropzone
+    document.getElementById('aiDropzone').innerHTML = '<div class="ai-dropzone-icon">✅</div><p class="ai-dropzone-text">Photo ready hai!</p><p class="ai-dropzone-sub">Change karne ke liye tap karo</p>';
+  };
+  reader.readAsDataURL(file);
+}
+
+async function aiAnalyze(){
+  if(!aiImageBase64){ showToast('Pehle photo upload karo!'); return; }
+  
+  // Show loading
+  document.getElementById('aiLoading').style.display = 'block';
+  document.getElementById('aiAnalyzeBtn').style.display = 'none';
+  document.getElementById('aiResults').style.display = 'none';
+
+  // Build product list for AI
+  const shoeCategories = ['Luxury Sneakers','Streetwear Shoes','Premium Shoes','Occasional Wear Shoes'];
+  const availableShoes = products.filter(p => shoeCategories.includes(p.category) && p.stock !== 'outofstock');
+  
+  const productList = availableShoes.slice(0,20).map((p,i) => 
+    `${i+1}. ID:${p._docId||p.id} | Name:${p.name} | Category:${p.category} | Price:₹${p.price}`
+  ).join('\n');
+
+  const base64Data = aiImageBase64.split(',')[1];
+  const mimeType = aiImageBase64.split(';')[0].split(':')[1];
+
+  try {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 1000,
+        messages: [{
+          role: 'user',
+          content: [
+            {
+              type: 'image',
+              source: { type: 'base64', media_type: mimeType, data: base64Data }
+            },
+            {
+              type: 'text',
+              text: `You are a fashion stylist for SHOEMOB, an Indian shoe store. Analyze this outfit image and suggest the best matching shoes from our inventory.
+
+Our available shoes:
+${productList}
+
+Respond in this EXACT JSON format only, no other text:
+{
+  "analysis": "2-3 line outfit analysis in Hinglish (mix of Hindi and English)",
+  "suggestions": [
+    {"id": "product_id_here", "reason": "short reason in Hinglish why this matches"},
+    {"id": "product_id_here", "reason": "short reason in Hinglish why this matches"},
+    {"id": "product_id_here", "reason": "short reason in Hinglish why this matches"}
+  ]
+}`
+            }
+          ]
+        }]
+      })
+    });
+
+    const data = await response.json();
+    const text = data.content[0].text;
+    
+    // Parse JSON response
+    const clean = text.replace(/```json|```/g, '').trim();
+    const result = JSON.parse(clean);
+    
+    // Show results
+    document.getElementById('aiLoading').style.display = 'none';
+    document.getElementById('aiAnalysisText').textContent = result.analysis;
+    
+    // Render suggested products
+    const list = document.getElementById('aiSuggestionsList');
+    list.innerHTML = '';
+    
+    result.suggestions.forEach((s, i) => {
+      const p = products.find(x => (x._docId||x.id) === s.id);
+      if(!p) return;
+      const img = p.images && p.images[0];
+      const isImg = img && (img.startsWith('data:') || img.startsWith('http'));
+      const imgHtml = isImg 
+        ? `<div class="ai-suggestion-img"><img src="${img}"/></div>`
+        : `<div class="ai-suggestion-img">${img||'👟'}</div>`;
+      
+      const badges = ['🥇 Best Match', '🥈 Great Pick', '🥉 Also Nice'];
+      
+      list.innerHTML += `
+        <div class="ai-suggestion-card" onclick="showProductDetail('${p._docId||p.id}')">
+          ${imgHtml}
+          <div class="ai-suggestion-info">
+            <p class="ai-suggestion-name">${p.name} <span class="ai-match-badge">${badges[i]||''}</span></p>
+            <p class="ai-suggestion-cat">${p.category}</p>
+            <p class="ai-suggestion-price">₹${Number(p.price).toLocaleString('en-IN')}</p>
+            <p class="ai-suggestion-reason">"${s.reason}"</p>
+          </div>
+        </div>`;
+    });
+
+    if(list.innerHTML === ''){
+      list.innerHTML = '<p style="color:var(--muted);text-align:center;padding:20px">Abhi koi matching shoes available nahi hain. Jald hi add honge!</p>';
+    }
+
+    document.getElementById('aiResults').style.display = 'block';
+    document.getElementById('aiAnalyzeBtn').style.display = 'block';
+
+  } catch(err) {
+    document.getElementById('aiLoading').style.display = 'none';
+    document.getElementById('aiAnalyzeBtn').style.display = 'block';
+    showToast('Error: ' + (err.message||'Kuch galat hua, dobara try karo'));
+    console.error('AI error:', err);
+  }
+}
+
+function aiReset(){
+  aiImageBase64 = null;
+  document.getElementById('aiPreview').style.display = 'none';
+  document.getElementById('aiPreview').src = '';
+  document.getElementById('aiAnalyzeBtn').style.display = 'none';
+  document.getElementById('aiResults').style.display = 'none';
+  document.getElementById('aiLoading').style.display = 'none';
+  document.getElementById('aiImageInput').value = '';
+  document.getElementById('aiDropzone').innerHTML = '<div class="ai-dropzone-icon">📸</div><p class="ai-dropzone-text">Apna outfit photo upload karo</p><p class="ai-dropzone-sub">Tap karke photo select karo</p>';
+}
+
 </script>
 
 <!-- ======== LOGIN POPUP ======== -->
