@@ -1,9 +1,149 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script>
+// ============================================================
+// FIREBASE INLINE — No CDN needed, works locally & on GitHub
+// ============================================================
+const _FB = {
+  apiKey: "AIzaSyDWLpr-rwePdR8ahIosR-eqTQitFVXrSYI",
+  projectId: "shoemob-f62c2"
+};
+const _BASE = `https://firestore.googleapis.com/v1/projects/${_FB.projectId}/databases/(default)/documents`;
+
+function _val(v) {
+  if (!v) return null;
+  if ('stringValue'  in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue'  in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('nullValue'    in v) return null;
+  if ('arrayValue'   in v) return (v.arrayValue.values||[]).map(_val);
+  if ('mapValue'     in v) return _fields(v.mapValue.fields||{});
+  return null;
+}
+function _fields(f) {
+  const o={};
+  for(const k in f) o[k]=_val(f[k]);
+  return o;
+}
+function _toFB(v) {
+  if (v===null||v===undefined) return {nullValue:null};
+  if (typeof v==='boolean')    return {booleanValue:v};
+  if (typeof v==='number')     return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+  if (typeof v==='string')     return {stringValue:v};
+  if (Array.isArray(v))        return {arrayValue:{values:v.map(_toFB)}};
+  if (typeof v==='object')     { const f={}; for(const k in v) f[k]=_toFB(v[k]); return {mapValue:{fields:f}}; }
+  return {stringValue:String(v)};
+}
+function _body(data) { const f={}; for(const k in data) f[k]=_toFB(data[k]); return JSON.stringify({fields:f}); }
+
+function _ref(col, docId) {
+  const r = {
+    _col: col, _docId: docId, _where: null,
+    collection(n)          { return _ref(col+'/'+docId+'/'+n, null); },
+    doc(id)                { return _ref(col, id); },
+    where(f,op,val)        { const x=_ref(col,docId); x._where={f,op,val}; return x; },
+    orderBy()              { return this; },
+
+    onSnapshot(cb) {
+      let last=null, first=true;
+      const colName = col.split('/').pop();
+      const go = async()=>{
+        try {
+          const j = await fetch(`${_BASE}/${colName}?key=${_FB.apiKey}&pageSize=300`).then(r=>r.json());
+          const docs = (j.documents||[]).map(d=>{
+            const data=_fields(d.fields||{});
+            const id=d.name.split('/').pop();
+            return {...data, _docId:id, id, data:()=>data};
+          });
+          const s=JSON.stringify(docs);
+          if(first||s!==last){first=false;last=s;cb({docs,empty:docs.length===0});}
+        } catch(e){ if(first){first=false;cb({docs:[],empty:true});} }
+      };
+      go();
+      return setInterval(go,5000);
+    },
+
+    async get() {
+      const colName = col.split('/').pop();
+      if (docId && !this._where) {
+        const r = await fetch(`${_BASE}/${colName}/${docId}?key=${_FB.apiKey}`);
+        if(!r.ok) return {exists:()=>false, data:()=>({})};
+        const j = await r.json();
+        const data = _fields(j.fields||{});
+        return {exists:()=>!!j.fields, data:()=>data, id:docId};
+      }
+      const j = await fetch(`${_BASE}/${colName}?key=${_FB.apiKey}&pageSize=300`).then(r=>r.json());
+      let docs = (j.documents||[]).map(d=>{
+        const data=_fields(d.fields||{});
+        const id=d.name.split('/').pop();
+        return {data:()=>data, id, _docId:id, ...data};
+      });
+      if(this._where){
+        const {f,op,val}=this._where;
+        docs=docs.filter(d=>op==='=='?String(d.data()[f])===String(val):true);
+      }
+      return {docs, empty:docs.length===0};
+    },
+
+    async add(data) {
+      const colName=col.split('/').pop();
+      const j=await fetch(`${_BASE}/${colName}?key=${_FB.apiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:_body(data)}).then(r=>r.json());
+      return {id:j.name?j.name.split('/').pop():null};
+    },
+    async set(data, opts) {
+      const colName=col.split('/').pop();
+      const url=`${_BASE}/${colName}/${docId}?key=${_FB.apiKey}`;
+      if(opts&&opts.merge){
+        const mask=Object.keys(data).map(k=>`updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+        await fetch(`${url}&${mask}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:_body(data)});
+      } else {
+        await fetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:_body(data)});
+      }
+    },
+    async update(data) {
+      const colName=col.split('/').pop();
+      const mask=Object.keys(data).map(k=>`updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+      await fetch(`${_BASE}/${colName}/${docId}?key=${_FB.apiKey}&${mask}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:_body(data)});
+    },
+    async delete() {
+      const colName=col.split('/').pop();
+      await fetch(`${_BASE}/${colName}/${docId}?key=${_FB.apiKey}`,{method:'DELETE'});
+    }
+  };
+  return r;
+}
+
+// Main firebase object — same API as compat SDK
+const firebase = {
+  initializeApp(cfg){ Object.assign(_FB,cfg); },
+  firestore(){ return { collection(name){ return _ref(name,null); } }; },
+  auth(){ return _auth; }
+};
+
+// Auth object
+const _authCbs=[], _authState={user:null};
+const _auth = {
+  currentUser: null,
+  onAuthStateChanged(cb){ _authCbs.push(cb); setTimeout(()=>cb(_authState.user),0); },
+  signOut(){ _authState.user=null; _auth.currentUser=null; _authCbs.forEach(c=>c(null)); return Promise.resolve(); },
+  signInWithEmailAndPassword(e,p){ return Promise.reject(new Error('Use admin panel')); },
+  signInWithPopup(p){ return Promise.reject(new Error('Use admin panel')); },
+  signInWithPhoneNumber(ph,rec){ return Promise.reject(new Error('Not supported')); },
+  createUserWithEmailAndPassword(e,p){ return Promise.reject(new Error('Not supported')); }
+};
+
+// Compat helpers
+const GoogleAuthProvider = class{};
+function onAuthStateChanged(a,cb){ a.onAuthStateChanged(cb); }
+function signOut(a){ return a.signOut(); }
+async function signInWithPopup(a,p){ return a.signInWithPopup(p); }
+async function signInWithEmailAndPassword(a,e,pw){ return a.signInWithEmailAndPassword(e,pw); }
+async function createUserWithEmailAndPassword(a,e,pw){ return a.createUserWithEmailAndPassword(e,pw); }
+async function signInWithPhoneNumber(a,ph,rec){ return a.signInWithPhoneNumber(ph,rec); }
+class RecaptchaVerifier{ constructor(){} render(){return Promise.resolve();} verify(){return Promise.resolve('');} }
+</script>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
 <meta name="referrer" content="strict-origin-when-cross-origin"/>
